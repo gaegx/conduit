@@ -1,0 +1,19 @@
+{
+  "id": "echo-rest",
+  "name": "Echo REST",
+  "transport": "http",
+  "request": {
+    "method": "POST",
+    "url": "https://postman-echo.com/post",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "message": "{{input.message}}"
+    }
+  },
+  "polling": {},
+  "output": {
+    "topic": "connectors.echo"
+  }
+}
