@@ -93,10 +93,10 @@ public class TelemetryConsumer {
         } catch (RedisConnectionFailureException e) {
             return false;
         } catch (DataAccessException e) {
-            String message = String.valueOf(e.getMessage());
-            if (message.contains("BUSYGROUP")) {
+            if (isBusyGroup(e)) {
                 return true;
             }
+            String message = String.valueOf(e.getMessage());
             if (!message.contains("no such key")) {
                 throw e;
             }
@@ -104,6 +104,15 @@ public class TelemetryConsumer {
             redisTemplate.opsForStream().createGroup(stream, ReadOffset.from("0-0"), GROUP);
             return true;
         }
+    }
+
+    private static boolean isBusyGroup(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (String.valueOf(current.getMessage()).contains("BUSYGROUP")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void handle(MapRecord<String, Object, Object> record) {

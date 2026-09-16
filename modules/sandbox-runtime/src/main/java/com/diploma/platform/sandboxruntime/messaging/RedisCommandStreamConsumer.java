@@ -44,10 +44,19 @@ class RedisCommandStreamConsumer {
         try {
             redisTemplate.opsForStream().createGroup(StreamNames.PLATFORM_COMMANDS, ReadOffset.from("0-0"), GROUP);
         } catch (DataAccessException e) {
-            if (!String.valueOf(e.getMessage()).contains("BUSYGROUP")) {
+            if (!isBusyGroup(e)) {
                 throw e;
             }
         }
+    }
+
+    private static boolean isBusyGroup(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (String.valueOf(current.getMessage()).contains("BUSYGROUP")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Scheduled(fixedDelayString = "${sandbox-runtime.redis.poll-delay-ms:1000}")
