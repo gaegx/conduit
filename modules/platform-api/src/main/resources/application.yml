@@ -1,0 +1,19 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/platform
+    username: platform
+    password: platform
+  flyway:
+    enabled: true
+
+app:
+  auth:
+    admin:
+      username: admin
+      password: admin
+  jwt:
+    issuer: platform-api
+    secret: ${APP_JWT_SECRET:platform-api-dev-secret-32-bytes-minimum}
