@@ -1,0 +1,52 @@
+import { useEffect } from 'react'
+
+import { API_BASE_URL, type PipelineStage } from '../api/client'
+
+type PipelineSseHandlers = {
+  executionId?: string
+  token: string | null
+  onStageUpdated: (stage: PipelineStage) => void
+  onExecutionFinished: (event: { executionId: string; status: string }) => void
+  onLogAppend: (event: { stage: string; payload: unknown }) => void
+  onError?: () => void
+}
+
+export function buildPipelineSseUrl(executionId: string, token: string): string {
+  const url = new URL(`/api/executions/${executionId}/stream`, API_BASE_URL)
+  url.searchParams.set('token', token)
+  return url.toString()
+}
+
+export function usePipelineSse({
+  executionId,
+  token,
+  onStageUpdated,
+  onExecutionFinished,
+  onLogAppend,
+  onError,
+}: PipelineSseHandlers): void {
+  useEffect(() => {
+    if (!executionId || !token) {
+      return
+    }
+
+    const source = new EventSource(buildPipelineSseUrl(executionId, token))
+
+    source.addEventListener('stage.updated', (event) => {
+      onStageUpdated(JSON.parse(event.data) as PipelineStage)
+    })
+    source.addEventListener('execution.finished', (event) => {
+      onExecutionFinished(JSON.parse(event.data) as { executionId: string; status: string })
+    })
+    source.addEventListener('log.append', (event) => {
+      onLogAppend(JSON.parse(event.data) as { stage: string; payload: unknown })
+    })
+    source.onerror = () => {
+      onError?.()
+    }
+
+    return () => {
+      source.close()
+    }
+  }, [executionId, onError, onExecutionFinished, onLogAppend, onStageUpdated, token])
+}
