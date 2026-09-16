@@ -1,0 +1,18 @@
+**/target/
+**/.idea/
+**/*.iml
+**/.vscode/
+**/.DS_Store
+**/HELP.md
+**/.mvn/wrapper/maven-wrapper.jar
+*.log
+.env
+.env.local
+# Extra ignores
+**/node_modules/
+frontend/dist/
+.superpowers/
+.worktrees/
+worktrees/
+*.class
+.mvn/wrapper/maven-wrapper.jar
