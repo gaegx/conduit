@@ -11,7 +11,7 @@ Maven multi-module monorepo (`modules/`) + Docker Compose infra.
 ## Prerequisites
 
 - Java 21
-- Maven 3.9+
+- Maven 3.9+ (must be on `PATH`; no wrapper in repo yet)
 - Docker (for infra and later sandbox isolation)
 
 ## Infra
