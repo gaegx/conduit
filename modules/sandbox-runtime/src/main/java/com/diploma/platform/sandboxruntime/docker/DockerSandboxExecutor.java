@@ -11,9 +11,10 @@ import com.github.dockerjava.api.model.HostConfig;
 import com.github.dockerjava.core.DockerClientBuilder;
 import com.github.dockerjava.core.DefaultDockerClientConfig;
 import com.github.dockerjava.core.command.PullImageResultCallback;
-import com.github.dockerjava.httpclient5.ApacheDockerHttpClient;
 import com.github.dockerjava.transport.DockerHttpClient;
+import com.github.dockerjava.zerodep.ZerodepDockerHttpClient;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +28,7 @@ public class DockerSandboxExecutor implements SandboxExecutor {
     private final long memoryBytes;
     private final long cpuQuotaMicros;
 
+    @Autowired
     public DockerSandboxExecutor(
             @Value("${sandbox-runtime.docker.image:busybox:1.36}") String image,
             @Value("${sandbox-runtime.docker.memory-bytes:536870912}") long memoryBytes,
@@ -96,10 +98,9 @@ public class DockerSandboxExecutor implements SandboxExecutor {
 
     static DockerClient createDockerClient() {
         DefaultDockerClientConfig config = DefaultDockerClientConfig.createDefaultConfigBuilder().build();
-        DockerHttpClient httpClient = new ApacheDockerHttpClient.Builder()
+        DockerHttpClient httpClient = new ZerodepDockerHttpClient.Builder()
                 .dockerHost(config.getDockerHost())
                 .sslConfig(config.getSSLConfig())
-                .maxConnections(100)
                 .connectionTimeout(java.time.Duration.ofSeconds(30))
                 .responseTimeout(java.time.Duration.ofSeconds(45))
                 .build();
