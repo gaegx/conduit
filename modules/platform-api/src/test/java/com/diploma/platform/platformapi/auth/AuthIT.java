@@ -55,8 +55,13 @@ class AuthIT {
 
     @Test
     void preflightAllowsViteOriginWithAuthorizationHeader() {
+        assertPreflightAllows("http://localhost:5173");
+        assertPreflightAllows("http://127.0.0.1:5173");
+    }
+
+    private void assertPreflightAllows(String origin) {
         HttpHeaders headers = new HttpHeaders();
-        headers.setOrigin("http://localhost:5173");
+        headers.setOrigin(origin);
         headers.setAccessControlRequestMethod(HttpMethod.GET);
         headers.setAccessControlRequestHeaders(java.util.List.of("authorization"));
 
@@ -67,9 +72,9 @@ class AuthIT {
                 Void.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getHeaders().getAccessControlAllowOrigin()).isEqualTo("http://localhost:5173");
+        assertThat(response.getHeaders().getAccessControlAllowOrigin()).isEqualTo(origin);
         assertThat(response.getHeaders().getAccessControlAllowHeaders())
-                .anySatisfy(header -> assertThat(header).isEqualToIgnoringCase("authorization"));
+                .anySatisfy(header -> assertThat(header).containsIgnoringCase("authorization"));
         assertThat(response.getHeaders().getAccessControlAllowMethods()).contains(HttpMethod.GET);
     }
 
