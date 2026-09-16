@@ -1,66 +1,41 @@
-# Real-Time AI Platform — MVP scaffold
+# Diploma Platform — MVP Phase 1
 
-Три сервиса + `common` по design `docs/superpowers/specs/2026-09-14-mvp-phase1-architecture-design.md`.
+Maven multi-module monorepo (`modules/`) + Docker Compose infra.
 
-| Сервис | Порт | Роль |
-|--------|------|------|
-| `platform-api` | 8080 | Control plane, Postgres, pipeline SoT, SSE |
-| `sandbox-runtime` | 8081 | SANDBOX / PRODUCTION stub, facts |
-| `analytics` | 8082 | ingest telemetry/facts (in-memory → ClickHouse later) |
+| Service | Module | Port (default) |
+|---------|--------|----------------|
+| Control plane | `platform-api` | 8080 |
+| Data plane | `sandbox-runtime` | 8081 |
+| Telemetry | `analytics` | 8082 |
 
-Шина: Redis Streams (`platform.commands`, `platform.facts`, `platform.telemetry`).
+## Prerequisites
 
-## Инфра
+- Java 21
+- Maven 3.9+
+- Docker (for infra and later sandbox isolation)
+
+## Infra
 
 ```bash
 docker compose up -d
 ```
 
-Поднимает Postgres `:5432`, Redis `:6379`, ClickHouse `:8123`.
+Postgres `:5432`, Redis `:6379`, ClickHouse `:8123` / `:9000`.
 
-## Сборка и запуск
+## Build
 
-Сначала поставить `common` в local repo, потом сервисы:
-
-```bash
-cd services/platform-api
-./mvnw -f ../common/pom.xml install -DskipTests
-./mvnw -f ../platform-api/pom.xml package -DskipTests
-./mvnw -f ../sandbox-runtime/pom.xml package -DskipTests
-./mvnw -f ../analytics/pom.xml package -DskipTests
-```
-
-Три терминала:
+From repo root:
 
 ```bash
-cd services/platform-api && ./mvnw spring-boot:run
-cd services/sandbox-runtime && ./mvnw spring-boot:run
-cd services/analytics && ./mvnw spring-boot:run
+mvn -q -DskipTests package
 ```
 
-На Windows: `mvnw.cmd`.
+## Run services
 
-## Smoke
+Three terminals:
 
 ```bash
-# 1. создать connector
-curl -s -X POST http://localhost:8080/api/connectors -H "Content-Type: application/json" -d "{\"name\":\"demo\"}"
-
-# 2. старт pipeline (подставь id)
-curl -s -X POST http://localhost:8080/api/connectors/{id}/pipeline/start
-
-# 3. snapshot
-curl -s http://localhost:8080/api/connectors/{id}/pipeline
-
-# 4. events в analytics
-curl -s http://localhost:8082/api/events
+mvn -pl modules/platform-api spring-boot:run
+mvn -pl modules/sandbox-runtime spring-boot:run
+mvn -pl modules/analytics spring-boot:run
 ```
-
-Ожидание: runtime получает `sandbox.start`, шлёт facts; `platform-api` двигает stages до `WAITING_APPROVAL`; analytics видит events.
-
-## Что stub
-
-- AI_GENERATE = ready-manifest
-- Sandbox = in-process stub (не Docker)
-- Analytics = буфер в памяти (не ClickHouse writer)
-- Approve / Deploy / Rollback — следующие срезы
