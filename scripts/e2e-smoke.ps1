@@ -76,6 +76,61 @@ function Wait-PipelineStatus {
     throw "Timed out after ${TimeoutSeconds}s waiting for $Phase ($($ExpectedStatuses -join ', ')). History:`n$($seen -join "`n")"
 }
 
+function Get-StageStatus {
+    param(
+        [Parameter(Mandatory = $true)][object]$Pipeline,
+        [Parameter(Mandatory = $true)][string]$Name
+    )
+
+    $stage = @($Pipeline.stages | Where-Object { $_.name -eq $Name } | Select-Object -First 1)
+    if ($stage.Count -eq 0) {
+        return $null
+    }
+
+    return $stage[0].status
+}
+
+function Format-StageStatuses {
+    param(
+        [Parameter(Mandatory = $true)][object]$Pipeline
+    )
+
+    return (@($Pipeline.stages) | ForEach-Object { "$($_.name)=$($_.status)" }) -join ", "
+}
+
+function Wait-DeploymentCompletion {
+    param(
+        [Parameter(Mandatory = $true)][string]$ConnectorId,
+        [Parameter(Mandatory = $true)][string]$Token
+    )
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $seen = New-Object System.Collections.Generic.List[string]
+
+    while ((Get-Date) -lt $deadline) {
+        $pipeline = Get-PipelineStatus -ConnectorId $ConnectorId -Token $Token
+        $deployStatus = Get-StageStatus -Pipeline $pipeline -Name "DEPLOY"
+        $runningStatus = Get-StageStatus -Pipeline $pipeline -Name "RUNNING"
+        $stageStatuses = Format-StageStatuses -Pipeline $pipeline
+        $statusLine = "{0:o} status={1} stage={2} deploy={3} running={4} stages=[{5}]" -f `
+            (Get-Date), $pipeline.status, $pipeline.currentStage, $deployStatus, $runningStatus, $stageStatuses
+        $seen.Add($statusLine)
+        Write-Host $statusLine
+
+        if ($pipeline.status -eq "SUCCESS" -or $deployStatus -eq "SUCCESS" -or $runningStatus -eq "SUCCESS") {
+            return $pipeline
+        }
+
+        if ($pipeline.status -eq "FAILED" -or $deployStatus -eq "FAILED" -or $runningStatus -eq "FAILED") {
+            throw "Pipeline failed while waiting for deploy completion. History:`n$($seen -join "`n")"
+        }
+
+        Start-Sleep -Seconds $PollIntervalSeconds
+    }
+
+    throw "Timed out after ${TimeoutSeconds}s waiting for deploy completion after approval. RUNNING alone is not success. History:`n$($seen -join "`n")"
+}
+
 function Wait-Login {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $lastError = $null
@@ -135,7 +190,7 @@ Invoke-PlatformApi -Method "POST" -Path "/api/connectors/$connectorId/approve" -
     executionId = $executionId
 } | Out-Null
 
-Write-Host "Waiting for RUNNING or SUCCESS after approval"
-$final = Wait-PipelineStatus -ConnectorId $connectorId -Token $token -ExpectedStatuses @("RUNNING", "SUCCESS") -Phase "approved execution"
+Write-Host "Waiting for deploy completion after approval"
+$final = Wait-DeploymentCompletion -ConnectorId $connectorId -Token $token
 
 Write-Host "Smoke OK: connector=$connectorId execution=$executionId status=$($final.status) stage=$($final.currentStage)"

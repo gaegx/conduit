@@ -9,6 +9,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -48,6 +51,26 @@ class AuthIT {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().accessToken()).isNotBlank();
+    }
+
+    @Test
+    void preflightAllowsViteOriginWithAuthorizationHeader() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setOrigin("http://localhost:5173");
+        headers.setAccessControlRequestMethod(HttpMethod.GET);
+        headers.setAccessControlRequestHeaders(java.util.List.of("authorization"));
+
+        ResponseEntity<Void> response = rest.exchange(
+                "http://localhost:" + port + "/api/connectors",
+                HttpMethod.OPTIONS,
+                new HttpEntity<>(headers),
+                Void.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getAccessControlAllowOrigin()).isEqualTo("http://localhost:5173");
+        assertThat(response.getHeaders().getAccessControlAllowHeaders())
+                .anySatisfy(header -> assertThat(header).isEqualToIgnoringCase("authorization"));
+        assertThat(response.getHeaders().getAccessControlAllowMethods()).contains(HttpMethod.GET);
     }
 
     record LoginResponse(String accessToken) {

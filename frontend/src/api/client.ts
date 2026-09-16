@@ -125,7 +125,12 @@ export const apiClient = {
   async metrics(executionId: string): Promise<Metric[]> {
     const url = new URL('/api/metrics', ANALYTICS_BASE_URL)
     url.searchParams.set('executionId', executionId)
-    const response = await fetch(url)
+    const token = authTokenStorage.get()
+    const response = await fetch(url, {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    })
     if (!response.ok) {
       return []
     }

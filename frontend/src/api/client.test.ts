@@ -52,4 +52,26 @@ describe('apiClient', () => {
       }),
     )
   })
+
+  it('sends the JWT as a bearer token for analytics metrics requests', async () => {
+    authTokenStorage.set('jwt-token')
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [],
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await apiClient.metrics('execution-1')
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        href: 'http://localhost:8082/api/metrics?executionId=execution-1',
+      }),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer jwt-token',
+        }),
+      }),
+    )
+  })
 })
