@@ -1,11 +1,18 @@
 package com.diploma.platform.platformapi.pipeline;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import com.diploma.platform.events.EventEnvelope;
+import com.diploma.platform.events.EventType;
+import com.diploma.platform.events.PipelineStageName;
+import com.diploma.platform.platformapi.messaging.CommandPublisher;
 import com.diploma.platform.platformapi.pipeline.PipelineExecutionRepository.PipelineExecutionRow;
 import com.diploma.platform.platformapi.pipeline.PipelineExecutionRepository.PipelineStageRow;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -25,9 +32,13 @@ class PipelineService {
             "TEST");
 
     private final PipelineExecutionRepository repository;
+    private final CommandPublisher commandPublisher;
+    private final ObjectMapper objectMapper;
 
-    PipelineService(PipelineExecutionRepository repository) {
+    PipelineService(PipelineExecutionRepository repository, CommandPublisher commandPublisher, ObjectMapper objectMapper) {
         this.repository = repository;
+        this.commandPublisher = commandPublisher;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -48,6 +59,8 @@ class PipelineService {
             OffsetDateTime finishedAt = timestampFor(status, now);
             repository.createStage(execution.id(), stage, status, startedAt, finishedAt);
         }
+
+        commandPublisher.publish(sandboxStartEnvelope(connectorId, version, execution));
 
         return new StartPipelineResponse(execution.id());
     }
@@ -85,6 +98,27 @@ class PipelineService {
 
     private PipelineStageResponse toResponse(PipelineStageRow row) {
         return new PipelineStageResponse(row.name(), row.status());
+    }
+
+    private EventEnvelope sandboxStartEnvelope(UUID connectorId,
+            PipelineExecutionRepository.ConnectorVersionRef version,
+            PipelineExecutionRow execution) {
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("mode", "SANDBOX");
+        payload.set("manifest", version.manifest());
+        payload.put("connectorId", connectorId.toString());
+        payload.put("executionId", execution.id().toString());
+        payload.put("versionId", version.versionId().toString());
+
+        return new EventEnvelope(
+                UUID.randomUUID().toString(),
+                EventType.SANDBOX_START,
+                connectorId.toString(),
+                execution.id().toString(),
+                version.versionId().toString(),
+                PipelineStageName.SANDBOX,
+                Instant.now(),
+                payload);
     }
 }
 

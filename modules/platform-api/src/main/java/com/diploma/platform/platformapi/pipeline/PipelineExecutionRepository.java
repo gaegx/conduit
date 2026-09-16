@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -14,24 +17,23 @@ import org.springframework.stereotype.Repository;
 class PipelineExecutionRepository {
 
     private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
 
-    PipelineExecutionRepository(JdbcTemplate jdbcTemplate) {
+    PipelineExecutionRepository(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
     }
 
     Optional<ConnectorVersionRef> findLatestVersion(UUID connectorId) {
         List<ConnectorVersionRef> rows = jdbcTemplate.query(
                 """
-                        SELECT id, connector_id, version_number
+                        SELECT id, connector_id, version_number, manifest_json::text AS manifest_json
                         FROM connector_versions
                         WHERE connector_id = ?
                         ORDER BY version_number DESC
                         LIMIT 1
                         """,
-                (rs, rowNum) -> new ConnectorVersionRef(
-                        UUID.fromString(rs.getString("id")),
-                        UUID.fromString(rs.getString("connector_id")),
-                        rs.getInt("version_number")),
+                this::mapConnectorVersion,
                 connectorId);
         return rows.stream().findFirst();
     }
@@ -125,7 +127,19 @@ class PipelineExecutionRepository {
                 rs.getObject("finished_at", OffsetDateTime.class));
     }
 
-    record ConnectorVersionRef(UUID versionId, UUID connectorId, int versionNumber) {
+    private ConnectorVersionRef mapConnectorVersion(ResultSet rs, int rowNum) throws SQLException {
+        try {
+            return new ConnectorVersionRef(
+                    UUID.fromString(rs.getString("id")),
+                    UUID.fromString(rs.getString("connector_id")),
+                    rs.getInt("version_number"),
+                    objectMapper.readTree(rs.getString("manifest_json")));
+        } catch (Exception ex) {
+            throw new SQLException("Failed to read connector version manifest", ex);
+        }
+    }
+
+    record ConnectorVersionRef(UUID versionId, UUID connectorId, int versionNumber, JsonNode manifest) {
     }
 
     record PipelineExecutionRow(UUID id, UUID connectorId, UUID versionId, String status, String currentStage,
