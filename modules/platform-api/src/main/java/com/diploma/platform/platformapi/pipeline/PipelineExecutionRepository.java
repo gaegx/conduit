@@ -87,11 +87,61 @@ class PipelineExecutionRepository {
                             WHEN 'BUILD' THEN 4
                             WHEN 'SANDBOX' THEN 5
                             WHEN 'TEST' THEN 6
+                            WHEN 'ANALYZE' THEN 7
+                            WHEN 'QUALITY_GATES' THEN 8
+                            WHEN 'APPROVAL' THEN 9
                             ELSE 99
                         END
                         """,
                 this::mapStage,
                 executionId);
+    }
+
+    void updateExecution(UUID executionId, String status, String currentStage, OffsetDateTime finishedAt) {
+        jdbcTemplate.update(
+                """
+                        UPDATE pipeline_executions
+                        SET status = ?, current_stage = ?, finished_at = ?
+                        WHERE id = ?
+                        """,
+                status, currentStage, finishedAt, executionId);
+    }
+
+    void updateStageStatus(UUID executionId, String name, StageStatus status, OffsetDateTime startedAt,
+            OffsetDateTime finishedAt) {
+        jdbcTemplate.update(
+                """
+                        UPDATE pipeline_stages
+                        SET status = ?,
+                            started_at = COALESCE(started_at, ?),
+                            finished_at = ?
+                        WHERE execution_id = ? AND name = ?
+                        """,
+                status.name(), startedAt, finishedAt, executionId, name);
+    }
+
+    void updateStagePayload(UUID executionId, String name, JsonNode result, String logRef) {
+        jdbcTemplate.update(
+                """
+                        UPDATE pipeline_stages
+                        SET result_json = ?::jsonb,
+                            log_ref = COALESCE(?, log_ref)
+                        WHERE execution_id = ? AND name = ?
+                        """,
+                result == null ? null : result.toString(), logRef, executionId, name);
+    }
+
+    void updateStageFailure(UUID executionId, String name, String errorSummary, OffsetDateTime finishedAt) {
+        jdbcTemplate.update(
+                """
+                        UPDATE pipeline_stages
+                        SET status = ?,
+                            started_at = COALESCE(started_at, ?),
+                            finished_at = ?,
+                            error_summary = ?
+                        WHERE execution_id = ? AND name = ?
+                        """,
+                StageStatus.FAILED.name(), finishedAt, finishedAt, errorSummary, executionId, name);
     }
 
     private Optional<PipelineExecutionRow> findExecution(UUID executionId) {
