@@ -91,7 +91,7 @@ public class DockerSandboxExecutor implements SandboxExecutor {
         if ("PRODUCTION".equalsIgnoreCase(spec.mode())) {
             return "while true; do echo '{\"status\":\"running\"}'; sleep 10; done";
         }
-        return "echo '{\"status\":\"started\"}'; sleep 1; echo '{\"status\":\"progress\"}'; sleep 1; echo '{\"status\":\"finished\"}'";
+        return "echo '{\"status\":\"started\"}'; sleep 5; echo '{\"status\":\"progress\"}'; sleep 5; echo '{\"status\":\"finished\"}'";
     }
 
     static DockerClient createDockerClient() {

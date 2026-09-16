@@ -3,6 +3,7 @@ package com.diploma.platform.sandboxruntime.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.refEq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -54,6 +55,24 @@ class CommandConsumerTest {
                 .extracting(EventEnvelope::type)
                 .containsExactly(EventType.SANDBOX_STARTED, EventType.SANDBOX_PROGRESS, EventType.SANDBOX_FINISHED);
         verifyStartedFact(factPublisher.published.getFirst(), command);
+    }
+
+    @Test
+    void onSandboxStartFailurePublishesFailedWithoutRethrowing() {
+        EventEnvelope command = sandboxStartEnvelope();
+        doThrow(new RuntimeException("docker unavailable")).when(executor).start(any());
+
+        consumer.onMessage(command);
+
+        verify(executor).start(any());
+        assertThat(factPublisher.published)
+                .singleElement()
+                .satisfies(fact -> {
+                    assertThat(fact.type()).isEqualTo(EventType.SANDBOX_FAILED);
+                    assertThat(fact.connectorId()).isEqualTo(command.connectorId());
+                    assertThat(fact.payload().get("status").asText()).isEqualTo("failed");
+                    assertThat(fact.payload().get("error").asText()).isEqualTo("docker unavailable");
+                });
     }
 
     @Test

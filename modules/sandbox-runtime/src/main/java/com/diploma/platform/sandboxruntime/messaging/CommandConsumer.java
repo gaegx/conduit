@@ -50,7 +50,6 @@ public class CommandConsumer {
             publish(command, EventType.SANDBOX_FINISHED, payload(instanceId, "finished"));
         } catch (RuntimeException e) {
             publish(command, EventType.SANDBOX_FAILED, failurePayload(e));
-            throw e;
         }
     }
 
