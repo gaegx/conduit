@@ -1,0 +1,19 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: sandbox-runtime
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+sandbox-runtime:
+  redis:
+    consumer-name: ${HOSTNAME:sandbox-runtime}
+    poll-delay-ms: 1000
+  docker:
+    image: busybox:1.36
+    cpu-quota: 50000
+    memory-bytes: 536870912

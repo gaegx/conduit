@@ -1,0 +1,117 @@
+package com.diploma.platform.sandboxruntime.messaging;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.refEq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import com.diploma.platform.events.EventEnvelope;
+import com.diploma.platform.events.EventType;
+import com.diploma.platform.events.PipelineStageName;
+import com.diploma.platform.sandboxruntime.docker.SandboxExecutor;
+import com.diploma.platform.sandboxruntime.docker.SandboxSpec;
+import com.diploma.platform.sandboxruntime.instance.InstanceRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import org.junit.jupiter.api.Test;
+
+class CommandConsumerTest {
+
+    private final SandboxExecutor executor = mock(SandboxExecutor.class);
+    private final CapturingFactPublisher factPublisher = new CapturingFactPublisher();
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final CommandConsumer consumer = new CommandConsumer(
+            executor,
+            factPublisher,
+            new InstanceRepository(),
+            objectMapper);
+
+    @Test
+    void onSandboxStartCallsExecutorAndPublishesStarted() {
+        EventEnvelope command = sandboxStartEnvelope();
+        when(executor.start(any())).thenReturn("instance-1");
+        var expectedSpec = new SandboxSpec(
+                command.connectorId(),
+                command.executionId(),
+                command.versionId(),
+                "SANDBOX",
+                command.payload().get("manifest"),
+                CommandConsumer.DEFAULT_TTL);
+
+        consumer.onMessage(command);
+
+        verify(executor).start(refEq(expectedSpec));
+        assertThat(factPublisher.published)
+                .extracting(EventEnvelope::type)
+                .containsExactly(EventType.SANDBOX_STARTED, EventType.SANDBOX_PROGRESS, EventType.SANDBOX_FINISHED);
+        verifyStartedFact(factPublisher.published.getFirst(), command);
+    }
+
+    @Test
+    void onNonSandboxStartDoesNothing() {
+        EventEnvelope command = new EventEnvelope(
+                UUID.randomUUID().toString(),
+                EventType.TESTS_RUN,
+                UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(),
+                PipelineStageName.TEST,
+                Instant.now(),
+                objectMapper.createObjectNode());
+
+        consumer.onMessage(command);
+
+        verifyNoMoreInteractions(executor);
+        assertThat(factPublisher.published).isEmpty();
+    }
+
+    private EventEnvelope sandboxStartEnvelope() {
+        ObjectNode manifest = objectMapper.createObjectNode();
+        manifest.put("name", "echo");
+
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("mode", "SANDBOX");
+        payload.put("connectorId", "connector-1");
+        payload.put("executionId", "execution-1");
+        payload.put("versionId", "version-1");
+        payload.set("manifest", manifest);
+
+        return new EventEnvelope(
+                UUID.randomUUID().toString(),
+                EventType.SANDBOX_START,
+                "connector-1",
+                "execution-1",
+                "version-1",
+                PipelineStageName.SANDBOX,
+                Instant.now(),
+                payload);
+    }
+
+    private void verifyStartedFact(EventEnvelope fact, EventEnvelope command) {
+        assertThat(fact.type()).isEqualTo(EventType.SANDBOX_STARTED);
+        assertThat(fact.connectorId()).isEqualTo(command.connectorId());
+        assertThat(fact.executionId()).isEqualTo(command.executionId());
+        assertThat(fact.versionId()).isEqualTo(command.versionId());
+        assertThat(fact.stage()).isEqualTo(PipelineStageName.SANDBOX);
+        assertThat(fact.payload().get("instanceId").asText()).isEqualTo("instance-1");
+    }
+
+    private static final class CapturingFactPublisher implements FactPublisher {
+
+        private final List<EventEnvelope> published = new ArrayList<>();
+
+        @Override
+        public void publish(EventEnvelope envelope) {
+            published.add(envelope);
+        }
+    }
+}
