@@ -14,7 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class PipelineExecutionRepository {
+public class PipelineExecutionRepository {
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -24,7 +24,7 @@ class PipelineExecutionRepository {
         this.objectMapper = objectMapper;
     }
 
-    Optional<ConnectorVersionRef> findLatestVersion(UUID connectorId) {
+    public Optional<ConnectorVersionRef> findLatestVersion(UUID connectorId) {
         List<ConnectorVersionRef> rows = jdbcTemplate.query(
                 """
                         SELECT id, connector_id, version_number, manifest_json::text AS manifest_json
@@ -35,6 +35,18 @@ class PipelineExecutionRepository {
                         """,
                 this::mapConnectorVersion,
                 connectorId);
+        return rows.stream().findFirst();
+    }
+
+    public Optional<ConnectorVersionRef> findVersion(UUID versionId) {
+        List<ConnectorVersionRef> rows = jdbcTemplate.query(
+                """
+                        SELECT id, connector_id, version_number, manifest_json::text AS manifest_json
+                        FROM connector_versions
+                        WHERE id = ?
+                        """,
+                this::mapConnectorVersion,
+                versionId);
         return rows.stream().findFirst();
     }
 
@@ -90,6 +102,8 @@ class PipelineExecutionRepository {
                             WHEN 'ANALYZE' THEN 7
                             WHEN 'QUALITY_GATES' THEN 8
                             WHEN 'APPROVAL' THEN 9
+                            WHEN 'DEPLOY' THEN 10
+                            WHEN 'RUNNING' THEN 11
                             ELSE 99
                         END
                         """,
@@ -97,7 +111,7 @@ class PipelineExecutionRepository {
                 executionId);
     }
 
-    void updateExecution(UUID executionId, String status, String currentStage, OffsetDateTime finishedAt) {
+    public void updateExecution(UUID executionId, String status, String currentStage, OffsetDateTime finishedAt) {
         jdbcTemplate.update(
                 """
                         UPDATE pipeline_executions
@@ -107,7 +121,7 @@ class PipelineExecutionRepository {
                 status, currentStage, finishedAt, executionId);
     }
 
-    void updateStageStatus(UUID executionId, String name, StageStatus status, OffsetDateTime startedAt,
+    public void updateStageStatus(UUID executionId, String name, StageStatus status, OffsetDateTime startedAt,
             OffsetDateTime finishedAt) {
         jdbcTemplate.update(
                 """
@@ -144,7 +158,33 @@ class PipelineExecutionRepository {
                 StageStatus.FAILED.name(), finishedAt, finishedAt, errorSummary, executionId, name);
     }
 
-    private Optional<PipelineExecutionRow> findExecution(UUID executionId) {
+    public void activateDeployment(UUID connectorId, UUID versionId) {
+        jdbcTemplate.update(
+                """
+                        UPDATE deployments
+                        SET status = 'INACTIVE'
+                        WHERE connector_id = ? AND status = 'ACTIVE'
+                        """,
+                connectorId);
+
+        int updated = jdbcTemplate.update(
+                """
+                        UPDATE deployments
+                        SET status = 'ACTIVE'
+                        WHERE connector_id = ? AND version_id = ?
+                        """,
+                connectorId, versionId);
+        if (updated == 0) {
+            jdbcTemplate.update(
+                    """
+                            INSERT INTO deployments (id, connector_id, version_id, status)
+                            VALUES (?, ?, ?, 'ACTIVE')
+                            """,
+                    UUID.randomUUID(), connectorId, versionId);
+        }
+    }
+
+    public Optional<PipelineExecutionRow> findExecution(UUID executionId) {
         List<PipelineExecutionRow> rows = jdbcTemplate.query(
                 """
                         SELECT id, connector_id, version_id, status, current_stage, created_at, finished_at
@@ -189,10 +229,10 @@ class PipelineExecutionRepository {
         }
     }
 
-    record ConnectorVersionRef(UUID versionId, UUID connectorId, int versionNumber, JsonNode manifest) {
+    public record ConnectorVersionRef(UUID versionId, UUID connectorId, int versionNumber, JsonNode manifest) {
     }
 
-    record PipelineExecutionRow(UUID id, UUID connectorId, UUID versionId, String status, String currentStage,
+    public record PipelineExecutionRow(UUID id, UUID connectorId, UUID versionId, String status, String currentStage,
             OffsetDateTime createdAt, OffsetDateTime finishedAt) {
     }
 

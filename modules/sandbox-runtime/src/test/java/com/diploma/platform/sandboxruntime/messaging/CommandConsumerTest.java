@@ -29,11 +29,12 @@ class CommandConsumerTest {
 
     private final SandboxExecutor executor = mock(SandboxExecutor.class);
     private final CapturingFactPublisher factPublisher = new CapturingFactPublisher();
+    private final InstanceRepository instanceRepository = new InstanceRepository();
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final CommandConsumer consumer = new CommandConsumer(
             executor,
             factPublisher,
-            new InstanceRepository(),
+            instanceRepository,
             objectMapper);
 
     @Test
@@ -93,6 +94,66 @@ class CommandConsumerTest {
         assertThat(factPublisher.published).isEmpty();
     }
 
+    @Test
+    void onDeployStartsProductionAndPublishesDeployFinished() {
+        EventEnvelope command = command(EventType.DEPLOY, PipelineStageName.DEPLOY, "PRODUCTION");
+        when(executor.start(any())).thenReturn("instance-prod");
+
+        consumer.onMessage(command);
+
+        verify(executor).start(refEq(new SandboxSpec(
+                command.connectorId(),
+                command.executionId(),
+                command.versionId(),
+                "PRODUCTION",
+                command.payload().get("manifest"),
+                CommandConsumer.DEFAULT_TTL)));
+        assertThat(instanceRepository.findById("instance-prod")).isPresent();
+        assertThat(factPublisher.published)
+                .singleElement()
+                .satisfies(fact -> {
+                    assertThat(fact.type()).isEqualTo(EventType.DEPLOY_FINISHED);
+                    assertThat(fact.stage()).isEqualTo(PipelineStageName.DEPLOY);
+                    assertThat(fact.payload().get("instanceId").asText()).isEqualTo("instance-prod");
+                    assertThat(fact.payload().get("status").asText()).isEqualTo("running");
+                });
+    }
+
+    @Test
+    void onRollbackPublishesRollbackFinished() {
+        EventEnvelope command = command(EventType.ROLLBACK, PipelineStageName.DEPLOY, "PRODUCTION");
+
+        consumer.onMessage(command);
+
+        verifyNoMoreInteractions(executor);
+        assertThat(factPublisher.published)
+                .singleElement()
+                .satisfies(fact -> {
+                    assertThat(fact.type()).isEqualTo(EventType.ROLLBACK_FINISHED);
+                    assertThat(fact.stage()).isEqualTo(PipelineStageName.DEPLOY);
+                    assertThat(fact.payload().get("status").asText()).isEqualTo("running");
+                });
+    }
+
+    @Test
+    void onStopStopsProductionInstanceForConnector() {
+        EventEnvelope deploy = command(EventType.DEPLOY, PipelineStageName.DEPLOY, "PRODUCTION");
+        SandboxSpec spec = new SandboxSpec(
+                deploy.connectorId(),
+                deploy.executionId(),
+                deploy.versionId(),
+                "PRODUCTION",
+                deploy.payload().get("manifest"),
+                CommandConsumer.DEFAULT_TTL);
+        instanceRepository.save("instance-prod", spec);
+
+        consumer.onMessage(command(EventType.STOP, PipelineStageName.RUNNING, null));
+
+        verify(executor).stop("instance-prod");
+        assertThat(instanceRepository.findById("instance-prod")).isEmpty();
+        assertThat(factPublisher.published).isEmpty();
+    }
+
     private EventEnvelope sandboxStartEnvelope() {
         ObjectNode manifest = objectMapper.createObjectNode();
         manifest.put("name", "echo");
@@ -111,6 +172,30 @@ class CommandConsumerTest {
                 "execution-1",
                 "version-1",
                 PipelineStageName.SANDBOX,
+                Instant.now(),
+                payload);
+    }
+
+    private EventEnvelope command(EventType type, PipelineStageName stage, String mode) {
+        ObjectNode manifest = objectMapper.createObjectNode();
+        manifest.put("name", "echo");
+
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.put("connectorId", "connector-1");
+        payload.put("executionId", "execution-1");
+        payload.put("versionId", "version-1");
+        if (mode != null) {
+            payload.put("mode", mode);
+            payload.set("manifest", manifest);
+        }
+
+        return new EventEnvelope(
+                UUID.randomUUID().toString(),
+                type,
+                "connector-1",
+                "execution-1",
+                "version-1",
+                stage,
                 Instant.now(),
                 payload);
     }

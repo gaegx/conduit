@@ -37,20 +37,46 @@ public class CommandConsumer {
     }
 
     public void onMessage(EventEnvelope command) {
-        if (command.type() != EventType.SANDBOX_START) {
-            return;
+        switch (command.type()) {
+            case SANDBOX_START -> handleSandboxStart(command);
+            case DEPLOY -> handleDeploy(command);
+            case ROLLBACK -> publish(command, EventType.ROLLBACK_FINISHED, payload("rollback", "running"),
+                    PipelineStageName.DEPLOY);
+            case STOP -> handleStop(command);
+            default -> {
+            }
         }
+    }
 
+    private void handleSandboxStart(EventEnvelope command) {
         SandboxSpec spec = toSpec(command);
         try {
             String instanceId = executor.start(spec);
             instanceRepository.save(instanceId, spec);
-            publish(command, EventType.SANDBOX_STARTED, payload(instanceId, "started"));
-            publish(command, EventType.SANDBOX_PROGRESS, payload(instanceId, "running"));
-            publish(command, EventType.SANDBOX_FINISHED, payload(instanceId, "finished"));
+            publish(command, EventType.SANDBOX_STARTED, payload(instanceId, "started"), PipelineStageName.SANDBOX);
+            publish(command, EventType.SANDBOX_PROGRESS, payload(instanceId, "running"), PipelineStageName.SANDBOX);
+            publish(command, EventType.SANDBOX_FINISHED, payload(instanceId, "finished"), PipelineStageName.SANDBOX);
         } catch (RuntimeException e) {
-            publish(command, EventType.SANDBOX_FAILED, failurePayload(e));
+            publish(command, EventType.SANDBOX_FAILED, failurePayload(e), PipelineStageName.SANDBOX);
         }
+    }
+
+    private void handleDeploy(EventEnvelope command) {
+        SandboxSpec spec = toSpec(command);
+        try {
+            String instanceId = executor.start(spec);
+            instanceRepository.save(instanceId, spec);
+            publish(command, EventType.DEPLOY_FINISHED, payload(instanceId, "running"), PipelineStageName.DEPLOY);
+        } catch (RuntimeException e) {
+            publish(command, EventType.SANDBOX_FAILED, failurePayload(e), PipelineStageName.DEPLOY);
+        }
+    }
+
+    private void handleStop(EventEnvelope command) {
+        instanceRepository.findByConnectorId(command.connectorId()).ifPresent(instance -> {
+            executor.stop(instance.instanceId());
+            instanceRepository.remove(instance.instanceId());
+        });
     }
 
     private SandboxSpec toSpec(EventEnvelope command) {
@@ -78,14 +104,14 @@ public class CommandConsumer {
         return payload;
     }
 
-    private void publish(EventEnvelope command, EventType type, ObjectNode payload) {
+    private void publish(EventEnvelope command, EventType type, ObjectNode payload, PipelineStageName stage) {
         factPublisher.publish(new EventEnvelope(
                 UUID.randomUUID().toString(),
                 type,
                 command.connectorId(),
                 command.executionId(),
                 command.versionId(),
-                PipelineStageName.SANDBOX,
+                stage,
                 Instant.now(),
                 payload));
     }

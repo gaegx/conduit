@@ -19,6 +19,12 @@ public class InstanceRepository {
         return Optional.ofNullable(instances.get(instanceId));
     }
 
+    public Optional<SandboxInstance> findByConnectorId(String connectorId) {
+        return instances.values().stream()
+                .filter(instance -> instance.spec().connectorId().equals(connectorId))
+                .findFirst();
+    }
+
     public void remove(String instanceId) {
         instances.remove(instanceId);
     }

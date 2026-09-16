@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.diploma.platform.events.EventEnvelope;
 import com.diploma.platform.events.EventType;
 import com.diploma.platform.events.PipelineStageName;
+import com.diploma.platform.platformapi.deploy.DeployService;
 import com.diploma.platform.platformapi.messaging.CommandPublisher;
 import com.diploma.platform.platformapi.pipeline.PipelineExecutionRepository.PipelineExecutionRow;
 import com.diploma.platform.platformapi.pipeline.PipelineExecutionRepository.PipelineStageRow;
@@ -34,17 +35,21 @@ public class PipelineService {
             "TEST",
             "ANALYZE",
             "QUALITY_GATES",
-            "APPROVAL");
+            "APPROVAL",
+            "DEPLOY",
+            "RUNNING");
 
     private final PipelineExecutionRepository repository;
     private final CommandPublisher commandPublisher;
+    private final DeployService deployService;
     private final PipelineSseHub sseHub;
     private final ObjectMapper objectMapper;
 
-    PipelineService(PipelineExecutionRepository repository, CommandPublisher commandPublisher, PipelineSseHub sseHub,
-            ObjectMapper objectMapper) {
+    PipelineService(PipelineExecutionRepository repository, CommandPublisher commandPublisher,
+            DeployService deployService, PipelineSseHub sseHub, ObjectMapper objectMapper) {
         this.repository = repository;
         this.commandPublisher = commandPublisher;
+        this.deployService = deployService;
         this.sseHub = sseHub;
         this.objectMapper = objectMapper;
     }
@@ -119,6 +124,7 @@ public class PipelineService {
                 sseHub.emit(executionId, "stage.updated", new PipelineStageResponse(stage, StageStatus.FAILED.name()));
                 sseHub.emit(executionId, "execution.finished", new PipelineExecutionEvent(executionId, EXECUTION_FAILED));
             }
+            case DEPLOY_FINISHED, ROLLBACK_FINISHED -> deployService.applyFact(fact);
             default -> {
             }
         }
