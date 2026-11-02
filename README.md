@@ -199,6 +199,8 @@ Checklist for Research → Manifest E2E on a stand (UI, NEEDS_INPUT, manifest, o
 
 [`docs/runbooks/research-frontend-e2e-stand.md`](docs/runbooks/research-frontend-e2e-stand.md)
 
+Product overview slides: [`docs/Diploma-Platform.pptx`](docs/Diploma-Platform.pptx)
+
 ## Frontend
 
 The frontend is intentionally kept as a Vite dev server for the local MVP path:
