@@ -1,6 +1,7 @@
 package com.diploma.platform.events;
 
 public enum PipelineStageName {
+    RESEARCH,
     AI_GENERATE,
     VALIDATE,
     BUILD,

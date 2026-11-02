@@ -1,0 +1,46 @@
+apiVersion: connector.diploma/v1
+kind: Connector
+metadata:
+  id: openweather-current
+  name: OpenWeather Current
+  version: "1"
+  labels:
+    source: openweathermap
+    transport: http
+spec:
+  transport: http
+  source:
+    method: GET
+    url: https://api.openweathermap.org/data/2.5/weather
+    query:
+      q: "{{params.city}}"
+      units: metric
+      appid: "{{secrets.OPENWEATHER_API_KEY}}"
+  auth:
+    type: apiKey
+    in: query
+    name: appid
+    secretRef: OPENWEATHER_API_KEY
+  polling:
+    interval: 60s
+    timeout: 10s
+  output:
+    topic: connectors.weather.current
+  map:
+    eventType: WEATHER_SNAPSHOT
+    fields:
+      city: "$.name"
+      temp: "$.main.temp"
+      humidity: "$.main.humidity"
+      pressure: "$.main.pressure"
+      condition: "$.weather[0].main"
+      description: "$.weather[0].description"
+      windSpeed: "$.wind.speed"
+      lat: "$.coord.lat"
+      lon: "$.coord.lon"
+      observedAt: "$.dt"
+  resources:
+    rateLimit: 60/min
+  quality:
+    minSuccessRatio: 0.95
+    maxErrorRate: 0.05

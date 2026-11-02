@@ -109,6 +109,9 @@ public class PipelineService {
                 repository.updateStagePayload(executionId, fact.stage().name(), fact.payload(), logRef(fact));
                 sseHub.emit(executionId, "log.append", new PipelineLogEvent(fact.stage().name(), fact.payload()));
             }
+            case TELEMETRY_EVENT, TELEMETRY_METRIC -> {
+                sseHub.emit(executionId, "log.append", new PipelineLogEvent(fact.stage().name(), fact.payload()));
+            }
             case SANDBOX_FINISHED -> {
                 updateStage(executionId, "SANDBOX", StageStatus.SUCCESS, now);
                 updateStage(executionId, "TEST", StageStatus.SUCCESS, now);
@@ -185,6 +188,12 @@ public class PipelineService {
         payload.put("connectorId", connectorId.toString());
         payload.put("executionId", execution.id().toString());
         payload.put("versionId", version.versionId().toString());
+        if (version.contentDigest() != null) {
+            payload.put("contentDigest", version.contentDigest());
+        }
+        if (version.artifactUri() != null) {
+            payload.put("artifactUri", version.artifactUri());
+        }
 
         return new EventEnvelope(
                 UUID.randomUUID().toString(),

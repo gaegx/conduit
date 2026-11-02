@@ -6,6 +6,7 @@ WORKDIR /workspace
 COPY pom.xml .
 COPY modules/common-events/pom.xml modules/common-events/pom.xml
 COPY modules/connector-sdk/pom.xml modules/connector-sdk/pom.xml
+COPY modules/connector-runner/pom.xml modules/connector-runner/pom.xml
 COPY modules/platform-api/pom.xml modules/platform-api/pom.xml
 COPY modules/sandbox-runtime/pom.xml modules/sandbox-runtime/pom.xml
 COPY modules/analytics/pom.xml modules/analytics/pom.xml

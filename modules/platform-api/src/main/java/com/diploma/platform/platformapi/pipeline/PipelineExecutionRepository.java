@@ -27,7 +27,8 @@ public class PipelineExecutionRepository {
     public Optional<ConnectorVersionRef> findLatestVersion(UUID connectorId) {
         List<ConnectorVersionRef> rows = jdbcTemplate.query(
                 """
-                        SELECT id, connector_id, version_number, manifest_json::text AS manifest_json
+                        SELECT id, connector_id, version_number, manifest_json::text AS manifest_json,
+                               content_digest, artifact_uri
                         FROM connector_versions
                         WHERE connector_id = ?
                         ORDER BY version_number DESC
@@ -41,7 +42,8 @@ public class PipelineExecutionRepository {
     public Optional<ConnectorVersionRef> findVersion(UUID versionId) {
         List<ConnectorVersionRef> rows = jdbcTemplate.query(
                 """
-                        SELECT id, connector_id, version_number, manifest_json::text AS manifest_json
+                        SELECT id, connector_id, version_number, manifest_json::text AS manifest_json,
+                               content_digest, artifact_uri
                         FROM connector_versions
                         WHERE id = ?
                         """,
@@ -223,13 +225,21 @@ public class PipelineExecutionRepository {
                     UUID.fromString(rs.getString("id")),
                     UUID.fromString(rs.getString("connector_id")),
                     rs.getInt("version_number"),
-                    objectMapper.readTree(rs.getString("manifest_json")));
+                    objectMapper.readTree(rs.getString("manifest_json")),
+                    rs.getString("content_digest"),
+                    rs.getString("artifact_uri"));
         } catch (Exception ex) {
             throw new SQLException("Failed to read connector version manifest", ex);
         }
     }
 
-    public record ConnectorVersionRef(UUID versionId, UUID connectorId, int versionNumber, JsonNode manifest) {
+    public record ConnectorVersionRef(
+            UUID versionId,
+            UUID connectorId,
+            int versionNumber,
+            JsonNode manifest,
+            String contentDigest,
+            String artifactUri) {
     }
 
     public record PipelineExecutionRow(UUID id, UUID connectorId, UUID versionId, String status, String currentStage,

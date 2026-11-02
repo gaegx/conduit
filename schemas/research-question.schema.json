@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://diploma.local/schemas/research-question.schema.json",
+  "title": "ResearchQuestion",
+  "description": "Структурированный вопрос Research при NEEDS_INPUT (не свободный чат).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "gap", "kind", "prompt", "required", "target"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "Стабильный id вопроса в рамках job/round"
+    },
+    "gap": {
+      "type": "string",
+      "enum": [
+        "SOURCE_AMBIGUOUS",
+        "BASE_URL_MISSING",
+        "WSS_URL_MISSING",
+        "TRANSPORT_AMBIGUOUS",
+        "OPERATION_AMBIGUOUS",
+        "AUTH_SECRET_REF",
+        "POLLING_INTERVAL",
+        "WS_CHANNEL",
+        "NO_CONNECTOR_CANDIDATE",
+        "LOW_CONFIDENCE",
+        "CRITIC_FIXABLE"
+      ]
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["choice", "text", "confirm"]
+    },
+    "prompt": {
+      "type": "string",
+      "minLength": 1
+    },
+    "options": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 2,
+      "description": "Обязателен для kind=choice"
+    },
+    "suggestedAnswers": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Опциональные подсказки для kind=text"
+    },
+    "required": { "type": "boolean" },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field"],
+      "properties": {
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Путь для APPLY_ANSWERS, напр. transportHint, credentialsHints.secretRef, api.baseUrl"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "kind": { "const": "choice" } },
+        "required": ["kind"]
+      },
+      "then": { "required": ["options"] }
+    }
+  ]
+}

@@ -6,10 +6,6 @@ import org.springframework.security.oauth2.server.resource.web.BearerTokenResolv
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.util.StringUtils;
 
-/**
- * Resolves JWT from the Authorization header first; falls back to {@code ?token=} for SSE clients
- * (EventSource cannot set custom headers).
- */
 class QueryParamBearerTokenResolver implements BearerTokenResolver {
 
     private static final String TOKEN_PARAM = "token";

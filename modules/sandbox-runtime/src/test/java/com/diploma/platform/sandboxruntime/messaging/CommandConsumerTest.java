@@ -2,6 +2,7 @@ package com.diploma.platform.sandboxruntime.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.refEq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -17,9 +18,12 @@ import java.util.UUID;
 import com.diploma.platform.events.EventEnvelope;
 import com.diploma.platform.events.EventType;
 import com.diploma.platform.events.PipelineStageName;
+import com.diploma.platform.sandboxruntime.artifact.LocalArtifactStore;
+import com.diploma.platform.sandboxruntime.artifact.TrustedManifestResolver;
 import com.diploma.platform.sandboxruntime.docker.SandboxExecutor;
 import com.diploma.platform.sandboxruntime.docker.SandboxSpec;
 import com.diploma.platform.sandboxruntime.instance.InstanceRepository;
+import com.diploma.platform.sandboxruntime.telemetry.ConnectorLogTelemetryBridge;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -30,11 +34,16 @@ class CommandConsumerTest {
     private final SandboxExecutor executor = mock(SandboxExecutor.class);
     private final CapturingFactPublisher factPublisher = new CapturingFactPublisher();
     private final InstanceRepository instanceRepository = new InstanceRepository();
+    private final ConnectorLogTelemetryBridge telemetryBridge = mock(ConnectorLogTelemetryBridge.class);
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final TrustedManifestResolver manifestResolver =
+            new TrustedManifestResolver(new LocalArtifactStore(), objectMapper);
     private final CommandConsumer consumer = new CommandConsumer(
             executor,
             factPublisher,
             instanceRepository,
+            telemetryBridge,
+            manifestResolver,
             objectMapper);
 
     @Test
@@ -47,11 +56,15 @@ class CommandConsumerTest {
                 command.versionId(),
                 "SANDBOX",
                 command.payload().get("manifest"),
-                CommandConsumer.DEFAULT_TTL);
+                objectMapper.createObjectNode(),
+                CommandConsumer.DEFAULT_TTL,
+                null,
+                null);
 
         consumer.onMessage(command);
 
         verify(executor).start(refEq(expectedSpec));
+        verify(telemetryBridge).start(eq("instance-1"), refEq(expectedSpec));
         assertThat(factPublisher.published)
                 .extracting(EventEnvelope::type)
                 .containsExactly(EventType.SANDBOX_STARTED, EventType.SANDBOX_PROGRESS, EventType.SANDBOX_FINISHED);
@@ -66,6 +79,7 @@ class CommandConsumerTest {
         consumer.onMessage(command);
 
         verify(executor).start(any());
+        verifyNoMoreInteractions(telemetryBridge);
         assertThat(factPublisher.published)
                 .singleElement()
                 .satisfies(fact -> {
@@ -91,6 +105,7 @@ class CommandConsumerTest {
         consumer.onMessage(command);
 
         verifyNoMoreInteractions(executor);
+        verifyNoMoreInteractions(telemetryBridge);
         assertThat(factPublisher.published).isEmpty();
     }
 
@@ -101,13 +116,18 @@ class CommandConsumerTest {
 
         consumer.onMessage(command);
 
-        verify(executor).start(refEq(new SandboxSpec(
+        SandboxSpec expected = new SandboxSpec(
                 command.connectorId(),
                 command.executionId(),
                 command.versionId(),
                 "PRODUCTION",
                 command.payload().get("manifest"),
-                CommandConsumer.DEFAULT_TTL)));
+                objectMapper.createObjectNode(),
+                CommandConsumer.DEFAULT_TTL,
+                null,
+                null);
+        verify(executor).start(refEq(expected));
+        verify(telemetryBridge).start(eq("instance-prod"), refEq(expected));
         assertThat(instanceRepository.findById("instance-prod")).isPresent();
         assertThat(factPublisher.published)
                 .singleElement()
@@ -144,11 +164,15 @@ class CommandConsumerTest {
                 deploy.versionId(),
                 "PRODUCTION",
                 deploy.payload().get("manifest"),
-                CommandConsumer.DEFAULT_TTL);
+                objectMapper.createObjectNode(),
+                CommandConsumer.DEFAULT_TTL,
+                null,
+                null);
         instanceRepository.save("instance-prod", spec);
 
         consumer.onMessage(command(EventType.STOP, PipelineStageName.RUNNING, null));
 
+        verify(telemetryBridge).stop("instance-prod");
         verify(executor).stop("instance-prod");
         assertThat(instanceRepository.findById("instance-prod")).isEmpty();
         assertThat(factPublisher.published).isEmpty();

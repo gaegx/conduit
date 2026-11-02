@@ -17,3 +17,15 @@ app:
   jwt:
     issuer: platform-api
     secret: ${APP_JWT_SECRET:platform-api-dev-secret-32-bytes-minimum}
+  artifacts:
+    type: ${APP_ARTIFACTS_TYPE:local}
+    local-root: ${APP_ARTIFACTS_LOCAL_ROOT:./data/artifacts}
+    bucket: ${APP_ARTIFACTS_BUCKET:connectors}
+    endpoint: ${APP_ARTIFACTS_ENDPOINT:}
+    region: ${APP_ARTIFACTS_REGION:us-east-1}
+    access-key: ${APP_ARTIFACTS_ACCESS_KEY:}
+    secret-key: ${APP_ARTIFACTS_SECRET_KEY:}
+    path-style-access: true
+  github:
+    token: ${APP_GITHUB_TOKEN:}
+    api-base-url: ${APP_GITHUB_API_BASE_URL:https://api.github.com}

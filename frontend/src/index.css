@@ -1,8 +1,31 @@
 :root {
-  color: #1f2937;
-  background: #f3f4f6;
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --ink: #102033;
+  --ink-soft: #3d4f63;
+  --paper: #e8eef4;
+  --paper-elevated: #f5f8fb;
+  --line: #c8d4e0;
+  --line-strong: #9eb0c2;
+  --accent: #0f766e;
+  --accent-bright: #14b8a6;
+  --accent-ink: #f0fdfa;
+  --warn: #b45309;
+  --warn-bg: #fff7ed;
+  --danger: #b91c1c;
+  --danger-bg: #fef2f2;
+  --ok: #047857;
+  --ok-bg: #ecfdf5;
+  --run: #0369a1;
+  --run-bg: #e0f2fe;
+  --muted: #64748b;
+  --shadow-soft: 0 1px 0 rgb(16 32 51 / 0.04);
+  --font-display: 'Syne', sans-serif;
+  --font-sans: 'IBM Plex Sans', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --radius: 10px;
+  --header-h: 4rem;
+  color: var(--ink);
+  background: var(--paper);
+  font-family: var(--font-sans);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -13,8 +36,38 @@
   box-sizing: border-box;
 }
 
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
 body {
   margin: 0;
+  background:
+    radial-gradient(1200px 600px at 12% -10%, rgb(20 184 166 / 0.14), transparent 55%),
+    radial-gradient(900px 500px at 100% 0%, rgb(3 105 161 / 0.1), transparent 50%),
+    linear-gradient(165deg, #dfe8f1 0%, var(--paper) 42%, #e4ebf2 100%);
+  background-attachment: fixed;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.35;
+  background-image:
+    linear-gradient(rgb(16 32 51 / 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(16 32 51 / 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(180deg, #000 0%, transparent 85%);
+}
+
+#root {
+  position: relative;
+  z-index: 1;
 }
 
 button,
@@ -24,36 +77,121 @@ textarea {
 }
 
 button {
-  border: 1px solid #2563eb;
+  border: 1px solid var(--accent);
   border-radius: 8px;
-  background: #2563eb;
-  color: white;
+  background: var(--accent);
+  color: var(--accent-ink);
   cursor: pointer;
-  padding: 0.55rem 0.8rem;
+  padding: 0.6rem 1rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  transition:
+    transform 160ms ease,
+    background 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+button:hover:not(:disabled) {
+  background: #0d9488;
+  border-color: #0d9488;
+  transform: translateY(-1px);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(0);
 }
 
 button:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.45;
 }
 
 button.secondary {
-  background: white;
-  color: #2563eb;
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+button.secondary:hover:not(:disabled) {
+  background: rgb(16 32 51 / 0.04);
+  border-color: var(--ink-soft);
+}
+
+button.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-soft);
+  padding-inline: 0.65rem;
+}
+
+button.ghost:hover:not(:disabled) {
+  color: var(--ink);
+  background: rgb(16 32 51 / 0.05);
 }
 
 h1,
 h2,
+h3,
 p {
   margin-top: 0;
 }
 
+h1 {
+  font-family: var(--font-display);
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+h2 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
 pre {
   overflow: auto;
-  max-height: 260px;
-  border-radius: 8px;
-  background: #111827;
-  color: #f9fafb;
-  padding: 0.75rem;
+  max-height: 280px;
+  border-radius: var(--radius);
+  background: #0b1524;
+  color: #e2e8f0;
+  padding: 0.9rem 1rem;
   text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  border: 1px solid #1e2d42;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 1px rgb(3 105 161 / 0.35);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 0 1px rgb(3 105 161 / 0.55),
+      0 0 0 4px rgb(3 105 161 / 0.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

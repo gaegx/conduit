@@ -1,9 +1,12 @@
 package com.diploma.platform.sandboxruntime.docker;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.command.CreateContainerResponse;
 import com.github.dockerjava.api.exception.NotFoundException;
@@ -24,23 +27,35 @@ public class DockerSandboxExecutor implements SandboxExecutor {
     private static final long CPU_PERIOD_MICROS = 100_000L;
 
     private final DockerClient dockerClient;
+    private final ObjectMapper objectMapper;
     private final String image;
     private final long memoryBytes;
     private final long cpuQuotaMicros;
+    private final long sandboxDurationSec;
 
     @Autowired
     public DockerSandboxExecutor(
-            @Value("${sandbox-runtime.docker.image:busybox:1.36}") String image,
+            ObjectMapper objectMapper,
+            @Value("${sandbox-runtime.docker.image:diploma/connector-runner:local}") String image,
             @Value("${sandbox-runtime.docker.memory-bytes:536870912}") long memoryBytes,
-            @Value("${sandbox-runtime.docker.cpu-quota:50000}") long cpuQuotaMicros) {
-        this(createDockerClient(), image, memoryBytes, cpuQuotaMicros);
+            @Value("${sandbox-runtime.docker.cpu-quota:50000}") long cpuQuotaMicros,
+            @Value("${sandbox-runtime.docker.sandbox-duration-sec:20}") long sandboxDurationSec) {
+        this(createDockerClient(), objectMapper, image, memoryBytes, cpuQuotaMicros, sandboxDurationSec);
     }
 
-    DockerSandboxExecutor(DockerClient dockerClient, String image, long memoryBytes, long cpuQuotaMicros) {
+    DockerSandboxExecutor(
+            DockerClient dockerClient,
+            ObjectMapper objectMapper,
+            String image,
+            long memoryBytes,
+            long cpuQuotaMicros,
+            long sandboxDurationSec) {
         this.dockerClient = dockerClient;
+        this.objectMapper = objectMapper;
         this.image = image;
         this.memoryBytes = memoryBytes;
         this.cpuQuotaMicros = cpuQuotaMicros;
+        this.sandboxDurationSec = sandboxDurationSec;
     }
 
     @Override
@@ -55,12 +70,7 @@ public class DockerSandboxExecutor implements SandboxExecutor {
 
         CreateContainerResponse container = dockerClient.createContainerCmd(image)
                 .withLabels(Map.of("diploma.connectorId", spec.connectorId()))
-                .withEnv(List.of(
-                        "CONNECTOR_ID=" + spec.connectorId(),
-                        "EXECUTION_ID=" + spec.executionId(),
-                        "VERSION_ID=" + spec.versionId(),
-                        "MODE=" + spec.mode()))
-                .withCmd("sh", "-c", commandFor(spec))
+                .withEnv(buildEnv(spec))
                 .withHostConfig(hostConfig)
                 .exec();
 
@@ -74,10 +84,42 @@ public class DockerSandboxExecutor implements SandboxExecutor {
         dockerClient.removeContainerCmd(instanceId).withForce(true).exec();
     }
 
+    List<String> buildEnv(SandboxSpec spec) {
+        try {
+            List<String> env = new ArrayList<>();
+            env.add("CONNECTOR_ID=" + spec.connectorId());
+            env.add("EXECUTION_ID=" + spec.executionId());
+            env.add("VERSION_ID=" + spec.versionId());
+            env.add("MODE=" + spec.mode());
+            env.add("SANDBOX_DURATION_SEC=" + sandboxDurationSec);
+            env.add("MANIFEST_JSON=" + objectMapper.writeValueAsString(
+                    spec.manifest() == null ? objectMapper.createObjectNode() : spec.manifest()));
+            env.add("PARAMS_JSON=" + objectMapper.writeValueAsString(
+                    spec.params() == null || spec.params().isNull()
+                            ? objectMapper.createObjectNode()
+                            : spec.params()));
+
+            for (Map.Entry<String, String> entry : System.getenv().entrySet()) {
+                if (entry.getKey().startsWith("SECRET_") && entry.getValue() != null) {
+                    env.add(entry.getKey() + "=" + entry.getValue());
+                }
+            }
+            return env;
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to serialize connector env", ex);
+        }
+    }
+
     private void ensureImage() {
         try {
             dockerClient.inspectImageCmd(image).exec();
         } catch (NotFoundException e) {
+            if (image.startsWith("diploma/")) {
+                throw new IllegalStateException(
+                        "Connector image not found: " + image
+                                + ". Build it with: docker compose build connector-runner",
+                        e);
+            }
             try {
                 dockerClient.pullImageCmd(image)
                         .exec(new PullImageResultCallback())
@@ -89,14 +131,7 @@ public class DockerSandboxExecutor implements SandboxExecutor {
         }
     }
 
-    private String commandFor(SandboxSpec spec) {
-        if ("PRODUCTION".equalsIgnoreCase(spec.mode())) {
-            return "while true; do echo '{\"status\":\"running\"}'; sleep 10; done";
-        }
-        return "echo '{\"status\":\"started\"}'; sleep 5; echo '{\"status\":\"progress\"}'; sleep 5; echo '{\"status\":\"finished\"}'";
-    }
-
-    static DockerClient createDockerClient() {
+    public static DockerClient createDockerClient() {
         DefaultDockerClientConfig config = DefaultDockerClientConfig.createDefaultConfigBuilder().build();
         DockerHttpClient httpClient = new ZerodepDockerHttpClient.Builder()
                 .dockerHost(config.getDockerHost())

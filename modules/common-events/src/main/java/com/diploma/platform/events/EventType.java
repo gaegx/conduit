@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 
 public enum EventType {
+    RESEARCH_START("research.start"),
+    RESEARCH_FINISHED("research.finished"),
     SANDBOX_START("sandbox.start"),
     TESTS_RUN("tests.run"),
     DEPLOY("deploy"),

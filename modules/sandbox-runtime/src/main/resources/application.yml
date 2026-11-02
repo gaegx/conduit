@@ -14,6 +14,18 @@ sandbox-runtime:
     consumer-name: ${HOSTNAME:sandbox-runtime}
     poll-delay-ms: 1000
   docker:
-    image: busybox:1.36
+    image: diploma/connector-runner:local
     cpu-quota: 50000
     memory-bytes: 536870912
+    sandbox-duration-sec: 20
+
+app:
+  artifacts:
+    type: ${APP_ARTIFACTS_TYPE:local}
+    local-root: ${APP_ARTIFACTS_LOCAL_ROOT:./data/artifacts}
+    bucket: ${APP_ARTIFACTS_BUCKET:connectors}
+    endpoint: ${APP_ARTIFACTS_ENDPOINT:}
+    region: ${APP_ARTIFACTS_REGION:us-east-1}
+    access-key: ${APP_ARTIFACTS_ACCESS_KEY:}
+    secret-key: ${APP_ARTIFACTS_SECRET_KEY:}
+    path-style-access: true

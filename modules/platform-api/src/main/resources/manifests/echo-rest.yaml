@@ -1,0 +1,31 @@
+apiVersion: connector.diploma/v1
+kind: Connector
+metadata:
+  id: echo-rest
+  name: Echo REST
+  version: "1"
+  labels:
+    source: postman-echo
+    transport: http
+spec:
+  transport: http
+  source:
+    method: POST
+    url: https://postman-echo.com/post
+    headers:
+      content-type: application/json
+    body:
+      message: "{{params.message}}"
+  auth:
+    type: none
+  polling:
+    interval: 5s
+    timeout: 10s
+  output:
+    topic: connectors.echo
+  map:
+    eventType: ECHO_MESSAGE
+    fields:
+      message: "$.json.message"
+  quality:
+    minSuccessRatio: 0.9

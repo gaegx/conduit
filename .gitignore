@@ -16,3 +16,5 @@ frontend/dist/
 worktrees/
 *.class
 .mvn/wrapper/maven-wrapper.jar
+.cursor/
+.agentbridge/

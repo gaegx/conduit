@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://diploma.local/schemas/api-model.schema.json",
+  "title": "ApiModel",
+  "description": "Промежуточная модель между docs/OpenAPI/AsyncAPI и Connector Manifest YAML. Transport-aware: http | websocket.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["api", "authSchemes", "operations", "warnings", "confidence"],
+  "properties": {
+    "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "baseUrl"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": ["string", "null"] },
+        "baseUrl": {
+          "type": "string",
+          "description": "Для HTTP — https origin; для WS может быть wss origin. Может быть уточнён через NEEDS_INPUT."
+        },
+        "docsUrl": { "type": ["string", "null"] }
+      }
+    },
+    "authSchemes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": {
+            "type": "string",
+            "enum": ["none", "apiKey", "bearer", "basic", "oauth2", "unknown"]
+          },
+          "in": {
+            "type": ["string", "null"],
+            "enum": ["query", "header", "cookie", null]
+          },
+          "name": { "type": ["string", "null"] },
+          "secretRefHint": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/operation"
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  },
+  "$defs": {
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "connectorCandidate"],
+      "properties": {
+        "id": { "type": "string" },
+        "transport": {
+          "type": "string",
+          "enum": ["http", "websocket"],
+          "default": "http",
+          "description": "При отсутствии считается http (совместимость со старыми фикстурами)"
+        },
+        "method": {
+          "type": ["string", "null"],
+          "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "WS", null]
+        },
+        "path": { "type": ["string", "null"] },
+        "channel": {
+          "type": ["string", "null"],
+          "description": "WS channel path, если url не абсолютный"
+        },
+        "url": {
+          "type": ["string", "null"],
+          "description": "Абсолютный wss:// URL операции"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["direction", "name"],
+            "properties": {
+              "direction": {
+                "type": "string",
+                "enum": ["subscribe", "publish", "receive"]
+              },
+              "name": { "type": "string" },
+              "payloadSchema": { "type": ["object", "null"] }
+            }
+          }
+        },
+        "summary": { "type": ["string", "null"] },
+        "description": { "type": ["string", "null"] },
+        "parameters": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "in", "required"],
+            "properties": {
+              "name": { "type": "string" },
+              "in": {
+                "type": "string",
+                "enum": ["query", "path", "header", "cookie"]
+              },
+              "required": { "type": "boolean" },
+              "description": { "type": ["string", "null"] },
+              "schema": { "type": ["object", "null"] }
+            }
+          }
+        },
+        "auth": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Refs to authSchemes[].id"
+        },
+        "responseSchema": { "type": ["object", "null"] },
+        "errorCodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["httpStatus", "class"],
+            "properties": {
+              "httpStatus": { "type": "integer" },
+              "class": {
+                "type": "string",
+                "enum": ["auth", "upstream_4xx", "rate_limit", "upstream_5xx", "unknown"]
+              },
+              "note": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "rateLimitHint": { "type": ["string", "null"] },
+        "connectorCandidate": {
+          "type": "string",
+          "enum": ["polling", "webhook", "websocket", "none"]
+        },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "citations": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "evidenceId из research evidence index"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": { "transport": { "const": "http" } },
+                "required": ["transport"]
+              },
+              {
+                "not": { "required": ["transport"] }
+              }
+            ]
+          },
+          "then": {
+            "required": ["method", "path"],
+            "properties": {
+              "method": {
+                "type": "string",
+                "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+              },
+              "path": { "type": "string" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "transport": { "const": "websocket" } },
+            "required": ["transport"]
+          },
+          "then": {
+            "required": ["method"],
+            "properties": {
+              "method": { "const": "WS" }
+            },
+            "anyOf": [
+              { "required": ["url"] },
+              { "required": ["channel"] }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

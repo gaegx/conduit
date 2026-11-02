@@ -2,7 +2,7 @@ param(
     [string]$ApiBaseUrl = "http://localhost:8080",
     [string]$Username = "admin",
     [string]$Password = "admin",
-    [string]$ManifestPath = "modules/platform-api/src/main/resources/manifests/echo-rest.json",
+    [string]$ManifestPath = "modules/platform-api/src/main/resources/manifests/echo-rest.yaml",
     [int]$TimeoutSeconds = 120,
     [int]$PollIntervalSeconds = 2
 )
@@ -162,13 +162,13 @@ if (-not $token) {
     throw "Login response did not include accessToken"
 }
 
-$manifest = Get-Content -Raw -Path $ManifestPath | ConvertFrom-Json
-$connectorName = if ($manifest.name) { $manifest.name } else { "Smoke Connector" }
+$manifestYaml = Get-Content -Raw -Path $ManifestPath
+$connectorName = "Echo REST"
 
 Write-Host "Creating connector from $ManifestPath"
 $connector = Invoke-PlatformApi -Method "POST" -Path "/api/connectors" -Token $token -Body @{
     name = "$connectorName Smoke $(Get-Date -Format 'yyyyMMddHHmmss')"
-    manifest = $manifest
+    manifestYaml = $manifestYaml
 }
 $connectorId = $connector.id
 if (-not $connectorId) {

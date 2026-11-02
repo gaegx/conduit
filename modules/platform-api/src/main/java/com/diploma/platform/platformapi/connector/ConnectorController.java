@@ -4,6 +4,9 @@ import java.util.List;
 import java.util.UUID;
 
 import com.diploma.platform.platformapi.deploy.DeployService;
+import com.diploma.platform.platformapi.github.GithubExportRequest;
+import com.diploma.platform.platformapi.github.GithubExportResponse;
+import com.diploma.platform.platformapi.github.GithubImportRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,6 +43,16 @@ class ConnectorController {
         return service.findById(id);
     }
 
+    @PostMapping("/{id}/export/github")
+    GithubExportResponse exportGithub(@PathVariable UUID id, @RequestBody GithubExportRequest request) {
+        return service.exportToGithub(id, request);
+    }
+
+    @PostMapping("/{id}/import/github")
+    ConnectorResponse importGithub(@PathVariable UUID id, @RequestBody GithubImportRequest request) {
+        return service.importFromGithub(id, request);
+    }
+
     @PostMapping("/{id}/approve")
     void approve(@PathVariable UUID id, @RequestBody ApproveRequest request) {
         deployService.approve(id, request.executionId());
@@ -56,7 +69,15 @@ class ConnectorController {
     }
 }
 
-record ConnectorResponse(UUID id, String name, int versionNumber, String status, JsonNode manifest) {
+record ConnectorResponse(
+        UUID id,
+        String name,
+        int versionNumber,
+        String status,
+        JsonNode manifest,
+        String contentDigest,
+        String artifactUri,
+        String packageKind) {
 }
 
 record ApproveRequest(UUID executionId) {

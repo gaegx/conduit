@@ -21,6 +21,7 @@
     <modules>
         <module>modules/common-events</module>
         <module>modules/connector-sdk</module>
+        <module>modules/connector-runner</module>
         <module>modules/platform-api</module>
         <module>modules/sandbox-runtime</module>
         <module>modules/analytics</module>
@@ -43,6 +44,11 @@
             <dependency>
                 <groupId>com.diploma.platform</groupId>
                 <artifactId>connector-sdk</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.diploma.platform</groupId>
+                <artifactId>connector-runner</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

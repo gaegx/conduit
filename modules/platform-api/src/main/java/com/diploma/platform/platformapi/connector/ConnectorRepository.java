@@ -23,28 +23,63 @@ class ConnectorRepository {
         this.objectMapper = objectMapper;
     }
 
-    ConnectorRow create(String name, JsonNode manifest) {
+    /**
+     * Creates connector + v1 and returns allocated ids before artifact URI is known.
+     */
+    AllocatedVersion allocateCreate(String name, JsonNode manifest, String manifestYaml, String contentDigest,
+            String packageKind) {
         UUID connectorId = UUID.randomUUID();
         UUID versionId = UUID.randomUUID();
-
         jdbcTemplate.update(
                 "INSERT INTO connectors (id, name) VALUES (?, ?)",
                 connectorId, name);
-        jdbcTemplate.update(
-                """
-                        INSERT INTO connector_versions
-                            (id, connector_id, version_number, manifest_json, status, immutable)
-                        VALUES (?, ?, 1, ?::jsonb, 'CREATED', true)
-                        """,
-                versionId, connectorId, manifest.toString());
+        insertVersion(versionId, connectorId, 1, manifest, manifestYaml, contentDigest, "pending://", packageKind);
+        return new AllocatedVersion(connectorId, versionId, 1);
+    }
 
-        return findById(connectorId).orElseThrow();
+    AllocatedVersion allocateVersion(
+            UUID connectorId,
+            JsonNode manifest,
+            String manifestYaml,
+            String contentDigest,
+            String packageKind) {
+        Integer next = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(version_number), 0) + 1 FROM connector_versions WHERE connector_id = ?",
+                Integer.class,
+                connectorId);
+        int versionNumber = next == null ? 1 : next;
+        UUID versionId = UUID.randomUUID();
+        insertVersion(versionId, connectorId, versionNumber, manifest, manifestYaml, contentDigest, "pending://",
+                packageKind);
+        return new AllocatedVersion(connectorId, versionId, versionNumber);
+    }
+
+    void updateArtifactUri(UUID versionId, String artifactUri) {
+        jdbcTemplate.update(
+                "UPDATE connector_versions SET artifact_uri = ? WHERE id = ?",
+                artifactUri, versionId);
+    }
+
+    Optional<VersionArtifact> findLatestArtifact(UUID connectorId) {
+        List<VersionArtifact> rows = jdbcTemplate.query(
+                """
+                        SELECT id, connector_id, version_number, manifest_json::text AS manifest_json,
+                               manifest_yaml, content_digest, artifact_uri, package_kind, status
+                        FROM connector_versions
+                        WHERE connector_id = ?
+                        ORDER BY version_number DESC
+                        LIMIT 1
+                        """,
+                this::mapArtifact,
+                connectorId);
+        return rows.stream().findFirst();
     }
 
     List<ConnectorRow> findAll() {
         return jdbcTemplate.query(
                 """
-                        SELECT c.id, c.name, v.version_number, v.manifest_json::text AS manifest_json, v.status
+                        SELECT c.id, c.name, v.version_number, v.manifest_json::text AS manifest_json, v.status,
+                               v.content_digest, v.artifact_uri, v.package_kind
                         FROM connectors c
                         JOIN connector_versions v ON v.connector_id = c.id
                         WHERE v.version_number = (
@@ -60,7 +95,8 @@ class ConnectorRepository {
     Optional<ConnectorRow> findById(UUID id) {
         List<ConnectorRow> rows = jdbcTemplate.query(
                 """
-                        SELECT c.id, c.name, v.version_number, v.manifest_json::text AS manifest_json, v.status
+                        SELECT c.id, c.name, v.version_number, v.manifest_json::text AS manifest_json, v.status,
+                               v.content_digest, v.artifact_uri, v.package_kind
                         FROM connectors c
                         JOIN connector_versions v ON v.connector_id = c.id
                         WHERE c.id = ?
@@ -72,6 +108,34 @@ class ConnectorRepository {
         return rows.stream().findFirst();
     }
 
+    boolean exists(UUID connectorId) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM connectors WHERE id = ?",
+                Integer.class,
+                connectorId);
+        return count != null && count > 0;
+    }
+
+    private void insertVersion(
+            UUID versionId,
+            UUID connectorId,
+            int versionNumber,
+            JsonNode manifest,
+            String manifestYaml,
+            String contentDigest,
+            String artifactUri,
+            String packageKind) {
+        jdbcTemplate.update(
+                """
+                        INSERT INTO connector_versions
+                            (id, connector_id, version_number, manifest_json, status, immutable,
+                             content_digest, artifact_uri, package_kind, manifest_yaml)
+                        VALUES (?, ?, ?, ?::jsonb, 'CREATED', true, ?, ?, ?, ?)
+                        """,
+                versionId, connectorId, versionNumber, manifest.toString(),
+                contentDigest, artifactUri, packageKind, manifestYaml);
+    }
+
     private ConnectorRow mapRow(ResultSet rs, int rowNum) throws SQLException {
         try {
             return new ConnectorRow(
@@ -79,12 +143,55 @@ class ConnectorRepository {
                     rs.getString("name"),
                     rs.getInt("version_number"),
                     objectMapper.readTree(rs.getString("manifest_json")),
-                    rs.getString("status"));
+                    rs.getString("status"),
+                    rs.getString("content_digest"),
+                    rs.getString("artifact_uri"),
+                    rs.getString("package_kind"));
         } catch (Exception ex) {
             throw new SQLException("Failed to read connector manifest", ex);
         }
     }
 
-    record ConnectorRow(UUID id, String name, int versionNumber, JsonNode manifest, String status) {
+    private VersionArtifact mapArtifact(ResultSet rs, int rowNum) throws SQLException {
+        try {
+            return new VersionArtifact(
+                    UUID.fromString(rs.getString("id")),
+                    UUID.fromString(rs.getString("connector_id")),
+                    rs.getInt("version_number"),
+                    objectMapper.readTree(rs.getString("manifest_json")),
+                    rs.getString("manifest_yaml"),
+                    rs.getString("content_digest"),
+                    rs.getString("artifact_uri"),
+                    rs.getString("package_kind"),
+                    rs.getString("status"));
+        } catch (Exception ex) {
+            throw new SQLException("Failed to read connector artifact", ex);
+        }
+    }
+
+    record ConnectorRow(
+            UUID id,
+            String name,
+            int versionNumber,
+            JsonNode manifest,
+            String status,
+            String contentDigest,
+            String artifactUri,
+            String packageKind) {
+    }
+
+    record VersionArtifact(
+            UUID versionId,
+            UUID connectorId,
+            int versionNumber,
+            JsonNode manifest,
+            String manifestYaml,
+            String contentDigest,
+            String artifactUri,
+            String packageKind,
+            String status) {
+    }
+
+    record AllocatedVersion(UUID connectorId, UUID versionId, int versionNumber) {
     }
 }

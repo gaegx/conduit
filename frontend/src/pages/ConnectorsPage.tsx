@@ -2,25 +2,33 @@ import { type FormEvent, useEffect, useState } from 'react'
 
 import { apiClient, type Connector } from '../api/client'
 
-const SAMPLE_MANIFEST = `{
-  "id": "echo-rest",
-  "name": "Echo REST",
-  "transport": "http",
-  "request": {
-    "method": "POST",
-    "url": "https://postman-echo.com/post",
-    "headers": {
-      "content-type": "application/json"
-    },
-    "body": {
-      "message": "{{input.message}}"
-    }
-  },
-  "polling": {},
-  "output": {
-    "topic": "connectors.echo"
-  }
-}`
+const SAMPLE_MANIFEST_YAML = `apiVersion: connector.diploma/v1
+kind: Connector
+metadata:
+  id: echo-rest
+  name: Echo REST
+  version: "1"
+spec:
+  transport: http
+  source:
+    method: POST
+    url: https://postman-echo.com/post
+    headers:
+      content-type: application/json
+    body:
+      message: "{{params.message}}"
+  auth:
+    type: none
+  polling:
+    interval: 5s
+    timeout: 10s
+  output:
+    topic: connectors.echo
+  map:
+    eventType: ECHO_MESSAGE
+    fields:
+      message: "$.json.message"
+`
 
 type ConnectorsPageProps = {
   onSelectConnector: (id: string) => void
@@ -29,7 +37,7 @@ type ConnectorsPageProps = {
 export function ConnectorsPage({ onSelectConnector }: ConnectorsPageProps) {
   const [connectors, setConnectors] = useState<Connector[]>([])
   const [name, setName] = useState('Echo REST')
-  const [manifestText, setManifestText] = useState(SAMPLE_MANIFEST)
+  const [manifestText, setManifestText] = useState(SAMPLE_MANIFEST_YAML)
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isCreating, setIsCreating] = useState(false)
@@ -55,8 +63,7 @@ export function ConnectorsPage({ onSelectConnector }: ConnectorsPageProps) {
     setError('')
     setIsCreating(true)
     try {
-      const manifest = JSON.parse(manifestText) as unknown
-      const created = await apiClient.createConnector(name, manifest)
+      const created = await apiClient.createConnectorFromYaml(name, manifestText)
       setConnectors((current) => [created, ...current])
       onSelectConnector(created.id)
     } catch (createError) {
@@ -88,7 +95,7 @@ export function ConnectorsPage({ onSelectConnector }: ConnectorsPageProps) {
             <input value={name} onChange={(event) => setName(event.target.value)} />
           </label>
           <label>
-            Ready manifest JSON
+            Manifest YAML (v1)
             <textarea
               rows={18}
               value={manifestText}

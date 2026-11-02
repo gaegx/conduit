@@ -1,0 +1,15 @@
+package com.diploma.platform.research;
+
+public enum GapCode {
+    SOURCE_AMBIGUOUS,
+    BASE_URL_MISSING,
+    WSS_URL_MISSING,
+    TRANSPORT_AMBIGUOUS,
+    OPERATION_AMBIGUOUS,
+    AUTH_SECRET_REF,
+    POLLING_INTERVAL,
+    WS_CHANNEL,
+    NO_CONNECTOR_CANDIDATE,
+    LOW_CONFIDENCE,
+    CRITIC_FIXABLE
+}

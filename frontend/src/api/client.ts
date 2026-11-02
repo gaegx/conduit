@@ -93,6 +93,13 @@ export const apiClient = {
     })
   },
 
+  createConnectorFromYaml(name: string, manifestYaml: string): Promise<Connector> {
+    return request('/api/connectors', {
+      method: 'POST',
+      body: JSON.stringify({ name, manifestYaml }),
+    })
+  },
+
   getConnector(id: string): Promise<Connector> {
     return request(`/api/connectors/${id}`)
   },

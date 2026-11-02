@@ -126,6 +126,12 @@ public class DeployService {
             payload.put("mode", "PRODUCTION");
             payload.set("manifest", version.manifest());
         }
+        if (version.contentDigest() != null) {
+            payload.put("contentDigest", version.contentDigest());
+        }
+        if (version.artifactUri() != null) {
+            payload.put("artifactUri", version.artifactUri());
+        }
 
         return new EventEnvelope(
                 UUID.randomUUID().toString(),

@@ -66,6 +66,9 @@ class ConnectorIT {
         assertThat(created.getBody().get("versionNumber").asInt()).isEqualTo(1);
         assertThat(created.getBody().get("status").asText()).isEqualTo("CREATED");
         assertThat(created.getBody().get("manifest")).isEqualTo(manifest);
+        assertThat(created.getBody().get("contentDigest").asText()).startsWith("sha256:");
+        assertThat(created.getBody().get("artifactUri").asText()).isNotBlank();
+        assertThat(created.getBody().get("packageKind").asText()).isEqualTo("MANIFEST");
 
         ResponseEntity<JsonNode> list = getAuth(jwt, "/api/connectors");
         assertThat(list.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -89,6 +92,25 @@ class ConnectorIT {
                 "manifest", manifest));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void createConnectorFromManifestYaml() throws Exception {
+        String jwt = login();
+        String yaml = new ClassPathResource("manifests/echo-rest.yaml")
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        ResponseEntity<JsonNode> created = postAuth(jwt, "/api/connectors", Map.of(
+                "name", "echo-yaml",
+                "manifestYaml", yaml));
+
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(created.getBody()).isNotNull();
+        assertThat(created.getBody().get("name").asText()).isEqualTo("echo-yaml");
+        assertThat(created.getBody().get("manifest").path("apiVersion").asText())
+                .isEqualTo("connector.diploma/v1");
+        assertThat(created.getBody().get("manifest").path("spec").path("transport").asText())
+                .isEqualTo("http");
     }
 
     private JsonNode sampleManifest() throws Exception {

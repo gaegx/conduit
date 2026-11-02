@@ -1,0 +1,121 @@
+{
+  "api": {
+    "title": "OpenWeather Current Weather",
+    "description": "Current weather data for any location by city name or coordinates.",
+    "baseUrl": "https://api.openweathermap.org",
+    "docsUrl": "https://openweathermap.org/current"
+  },
+  "authSchemes": [
+    {
+      "id": "AppIdQuery",
+      "type": "apiKey",
+      "in": "query",
+      "name": "appid",
+      "secretRefHint": "OPENWEATHER_API_KEY"
+    }
+  ],
+  "operations": [
+    {
+      "id": "getCurrentWeather",
+      "method": "GET",
+      "path": "/data/2.5/weather",
+      "summary": "Current weather data",
+      "description": "Access current weather data for any location by city name or coordinates.",
+      "parameters": [
+        {
+          "name": "q",
+          "in": "query",
+          "required": false,
+          "description": "City name",
+          "schema": { "type": "string" }
+        },
+        {
+          "name": "lat",
+          "in": "query",
+          "required": false,
+          "description": "Latitude",
+          "schema": { "type": "number" }
+        },
+        {
+          "name": "lon",
+          "in": "query",
+          "required": false,
+          "description": "Longitude",
+          "schema": { "type": "number" }
+        },
+        {
+          "name": "units",
+          "in": "query",
+          "required": false,
+          "description": "Units of measurement",
+          "schema": { "type": "string", "enum": ["standard", "metric", "imperial"] }
+        },
+        {
+          "name": "lang",
+          "in": "query",
+          "required": false,
+          "description": "Language code",
+          "schema": { "type": "string" }
+        },
+        {
+          "name": "appid",
+          "in": "query",
+          "required": true,
+          "description": "API key",
+          "schema": { "type": "string" }
+        }
+      ],
+      "auth": ["AppIdQuery"],
+      "responseSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "dt": { "type": "integer" },
+          "main": {
+            "type": "object",
+            "properties": {
+              "temp": { "type": "number" },
+              "humidity": { "type": "number" },
+              "pressure": { "type": "number" }
+            }
+          },
+          "weather": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "main": { "type": "string" },
+                "description": { "type": "string" }
+              }
+            }
+          },
+          "wind": {
+            "type": "object",
+            "properties": {
+              "speed": { "type": "number" }
+            }
+          },
+          "coord": {
+            "type": "object",
+            "properties": {
+              "lat": { "type": "number" },
+              "lon": { "type": "number" }
+            }
+          }
+        }
+      },
+      "errorCodes": [
+        { "httpStatus": 401, "class": "auth", "note": "Invalid API key" },
+        { "httpStatus": 404, "class": "upstream_4xx", "note": "City not found" },
+        { "httpStatus": 429, "class": "rate_limit", "note": "Too many requests" }
+      ],
+      "rateLimitHint": "60/min",
+      "connectorCandidate": "polling",
+      "confidence": 0.95
+    }
+  ],
+  "warnings": [
+    "Official OpenAPI is not published by OpenWeather; fixture/hand extract used."
+  ],
+  "confidence": 0.9
+}

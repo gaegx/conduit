@@ -10,5 +10,8 @@ public record SandboxSpec(
         String versionId,
         String mode,
         JsonNode manifest,
-        Duration ttl) {
+        JsonNode params,
+        Duration ttl,
+        String contentDigest,
+        String artifactUri) {
 }
