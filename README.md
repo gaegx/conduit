@@ -12,7 +12,7 @@ Maven multi-module monorepo (`modules/`) with Docker Compose for the local demo 
 | Postgres | Compose infra | 5432 |
 | Redis | Compose infra | 6379 |
 | ClickHouse HTTP/native | Compose infra | 8123 / 9000 |
-| MinIO (artifacts S3) | Compose infra | 9002 (API) / 9001 (console) |
+| Object storage (S3 API via Silo; service `minio`) | Compose infra | 9002 (API) / 9001 (console) |
 
 ## Prerequisites
 
@@ -42,7 +42,7 @@ Compose builds and starts:
 - `sandbox-runtime` with Redis, MinIO (digest verify), and Docker socket access
 - `analytics` with ClickHouse and Redis
 - `research` on `:8084` (independent service; Redis `research.start` / `research.finished`)
-- `minio` for connector artifact blobs (`contentDigest` / `artifactUri`)
+- `minio` service (image `pgsty/silo`) for connector artifact blobs (`contentDigest` / `artifactUri`). Upstream `minio/minio` was removed from Docker Hub.
 
 The sandbox runtime uses the Docker socket to spawn connector containers. On Docker Desktop for Windows, `docker-compose.yml` mounts it as:
 

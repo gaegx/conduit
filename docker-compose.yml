@@ -42,9 +42,11 @@ services:
       timeout: 5s
       retries: 20
 
+  # MinIO CE images were removed from Docker Hub / Quay; Silo is a drop-in S3-compatible fork
+  # (same MINIO_* env, /minio/* health, on-disk format). Service name stays "minio" for app URLs.
   minio:
-    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
-    command: server /data --console-address ":9001"
+    image: docker.io/pgsty/silo:RELEASE.2026-09-16T00-00-00Z
+    command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: minio
       MINIO_ROOT_PASSWORD: minio12345
