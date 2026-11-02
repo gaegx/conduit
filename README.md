@@ -199,7 +199,8 @@ Checklist for Research → Manifest E2E on a stand (UI, NEEDS_INPUT, manifest, o
 
 [`docs/runbooks/research-frontend-e2e-stand.md`](docs/runbooks/research-frontend-e2e-stand.md)
 
-Product overview slides: [`docs/Diploma-Platform.pptx`](docs/Diploma-Platform.pptx)
+Product overview slides: [`docs/Diploma-Platform.pptx`](docs/Diploma-Platform.pptx)  
+Mentor deck: [`docs/Diploma-Platform-mentor.pptx`](docs/Diploma-Platform-mentor.pptx)
 
 ## Frontend
 
