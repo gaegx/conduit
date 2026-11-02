@@ -75,6 +75,7 @@ class PipelineIT {
         JsonNode exec = fetched.getBody();
         assertThat(exec.get("executionId").asText()).isEqualTo(executionId);
         assertThat(exec.get("status").asText()).isEqualTo("RUNNING");
+        assertThat(stage(exec, "RESEARCH").get("status").asText()).isEqualTo("SUCCESS");
         assertThat(stage(exec, "AI_GENERATE").get("status").asText()).isEqualTo("SUCCESS");
         assertThat(stage(exec, "VALIDATE").get("status").asText()).isEqualTo("SUCCESS");
         assertThat(stage(exec, "AI_REVIEW").get("status").asText()).isEqualTo("SKIPPED");

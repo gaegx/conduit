@@ -65,7 +65,8 @@ label {
 }
 
 input,
-textarea {
+textarea,
+select {
   border: 1px solid #d1d5db;
   border-radius: 8px;
   padding: 0.55rem;
@@ -74,6 +75,71 @@ textarea {
 textarea {
   font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
   min-height: 300px;
+}
+
+.muted {
+  color: #6b7280;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.metrics-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.metrics-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+.metric-tile {
+  background: #f8fafc;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.85rem 0.95rem;
+  text-align: left;
+}
+
+.metric-tile strong {
+  font-family: var(--font-display, 'Syne', sans-serif);
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+}
+
+.metric-label {
+  color: #6b7280;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.metric-sub {
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+a.button-link {
+  align-items: center;
+  background: transparent;
+  border: 1px solid #9eb0c2;
+  border-radius: 8px;
+  color: #102033;
+  display: inline-flex;
+  font-weight: 500;
+  padding: 0.55rem 0.9rem;
+  text-decoration: none;
+}
+
+a.button-link:hover {
+  background: rgb(16 32 51 / 0.04);
+  border-color: #102033;
 }
 
 .eyebrow {

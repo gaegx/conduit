@@ -1,0 +1,49 @@
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    isDefault: true
+    editable: false
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        - datasourceUid: clickhouse
+          matcherRegex: "executionId[=:]\\s*([0-9a-fA-F-]{36})"
+          name: Execution
+          url: "$${__value.raw}"
+
+  - name: ClickHouse
+    uid: clickhouse
+    type: grafana-clickhouse-datasource
+    access: proxy
+    editable: false
+    jsonData:
+      host: clickhouse
+      port: 8123
+      protocol: http
+      username: default
+      defaultDatabase: default
+      dialTimeout: 10
+      queryTimeout: 60
+      validateSql: false
+    secureJsonData:
+      password: clickhouse
+
+  - name: Postgres
+    uid: postgres
+    type: postgres
+    access: proxy
+    url: postgres:5432
+    user: platform
+    editable: false
+    jsonData:
+      database: platform
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+    secureJsonData:
+      password: platform

@@ -9,11 +9,35 @@ export type Connector = {
   versionNumber: number
   status: string
   manifest: unknown
+  contentDigest?: string
+  artifactUri?: string
+  packageKind?: string
 }
 
 export type PipelineStage = {
   name: string
   status: string
+}
+
+export type ResearchQuestion = {
+  id: string
+  gap: string
+  kind: 'choice' | 'text' | 'confirm' | string
+  prompt: string
+  options?: string[] | null
+  suggestedAnswers?: string[] | null
+  required: boolean
+  target: { field: string }
+}
+
+export type ResearchResult = {
+  status?: string
+  questions?: ResearchQuestion[] | null
+  warnings?: string[]
+  confidence?: number
+  selectedOperationIds?: string[]
+  error?: { code?: string; message?: string } | null
+  manifestYaml?: string | null
 }
 
 export type PipelineExecution = {
@@ -23,6 +47,7 @@ export type PipelineExecution = {
   status: string
   currentStage: string
   stages: PipelineStage[]
+  research?: ResearchResult | null
 }
 
 export type Metric = {
@@ -33,6 +58,17 @@ export type Metric = {
   stage: string
   ts: string
   payload: unknown
+}
+
+export type ResearchInput = {
+  openapiInline?: string
+  openapiUrl?: string
+  docsText?: string
+  userIntent: string
+  paramsHints?: Record<string, string>
+  credentialsHints?: Record<string, string>
+  transportHint?: string
+  pollingIntervalHint?: string
 }
 
 export const authTokenStorage = {
@@ -100,6 +136,13 @@ export const apiClient = {
     })
   },
 
+  createConnectorFromResearch(name: string, researchInput: ResearchInput): Promise<Connector> {
+    return request('/api/connectors', {
+      method: 'POST',
+      body: JSON.stringify({ name, researchInput }),
+    })
+  },
+
   getConnector(id: string): Promise<Connector> {
     return request(`/api/connectors/${id}`)
   },
@@ -113,6 +156,16 @@ export const apiClient = {
 
   getPipeline(connectorId: string): Promise<PipelineExecution> {
     return request(`/api/connectors/${connectorId}/pipeline`)
+  },
+
+  submitResearchAnswers(
+    connectorId: string,
+    answers: Record<string, string>,
+  ): Promise<{ executionId: string; round: number }> {
+    return request(`/api/connectors/${connectorId}/pipeline/research/answers`, {
+      method: 'POST',
+      body: JSON.stringify({ answers }),
+    })
   },
 
   approve(connectorId: string, executionId: string): Promise<void> {

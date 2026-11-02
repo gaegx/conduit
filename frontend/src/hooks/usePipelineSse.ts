@@ -1,12 +1,14 @@
 import { useEffect } from 'react'
 
-import { API_BASE_URL, type PipelineStage } from '../api/client'
+import { API_BASE_URL, type PipelineStage, type ResearchResult } from '../api/client'
 
 type PipelineSseHandlers = {
   executionId?: string
   token: string | null
   onStageUpdated: (stage: PipelineStage) => void
   onExecutionFinished: (event: { executionId: string; status: string }) => void
+  onExecutionUpdated?: (event: { executionId: string; status: string }) => void
+  onResearchNeedsInput?: (payload: ResearchResult) => void
   onLogAppend: (event: { stage: string; payload: unknown }) => void
   onError?: () => void
 }
@@ -22,6 +24,8 @@ export function usePipelineSse({
   token,
   onStageUpdated,
   onExecutionFinished,
+  onExecutionUpdated,
+  onResearchNeedsInput,
   onLogAppend,
   onError,
 }: PipelineSseHandlers): void {
@@ -38,6 +42,12 @@ export function usePipelineSse({
     source.addEventListener('execution.finished', (event) => {
       onExecutionFinished(JSON.parse(event.data) as { executionId: string; status: string })
     })
+    source.addEventListener('execution.updated', (event) => {
+      onExecutionUpdated?.(JSON.parse(event.data) as { executionId: string; status: string })
+    })
+    source.addEventListener('research.needs_input', (event) => {
+      onResearchNeedsInput?.(JSON.parse(event.data) as ResearchResult)
+    })
     source.addEventListener('log.append', (event) => {
       onLogAppend(JSON.parse(event.data) as { stage: string; payload: unknown })
     })
@@ -48,5 +58,14 @@ export function usePipelineSse({
     return () => {
       source.close()
     }
-  }, [executionId, onError, onExecutionFinished, onLogAppend, onStageUpdated, token])
+  }, [
+    executionId,
+    onError,
+    onExecutionFinished,
+    onExecutionUpdated,
+    onLogAppend,
+    onResearchNeedsInput,
+    onStageUpdated,
+    token,
+  ])
 }

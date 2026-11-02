@@ -28,7 +28,10 @@ public class PipelineExecutionRepository {
         List<ConnectorVersionRef> rows = jdbcTemplate.query(
                 """
                         SELECT id, connector_id, version_number, manifest_json::text AS manifest_json,
-                               content_digest, artifact_uri
+                               content_digest, artifact_uri,
+                               research_input_json::text AS research_input_json,
+                               research_status, research_result_uri,
+                               research_api_model_digest, research_manifest_digest
                         FROM connector_versions
                         WHERE connector_id = ?
                         ORDER BY version_number DESC
@@ -43,13 +46,53 @@ public class PipelineExecutionRepository {
         List<ConnectorVersionRef> rows = jdbcTemplate.query(
                 """
                         SELECT id, connector_id, version_number, manifest_json::text AS manifest_json,
-                               content_digest, artifact_uri
+                               content_digest, artifact_uri,
+                               research_input_json::text AS research_input_json,
+                               research_status, research_result_uri,
+                               research_api_model_digest, research_manifest_digest
                         FROM connector_versions
                         WHERE id = ?
                         """,
                 this::mapConnectorVersion,
                 versionId);
         return rows.stream().findFirst();
+    }
+
+    public void updateResearchState(
+            UUID versionId,
+            String researchStatus,
+            String researchResultUri,
+            String apiModelDigest,
+            String manifestDigest,
+            JsonNode researchInput) {
+        jdbcTemplate.update(
+                """
+                        UPDATE connector_versions
+                        SET research_status = ?,
+                            research_result_uri = ?,
+                            research_api_model_digest = ?,
+                            research_manifest_digest = ?,
+                            research_input_json = COALESCE(?::jsonb, research_input_json)
+                        WHERE id = ?
+                        """,
+                researchStatus,
+                researchResultUri,
+                apiModelDigest,
+                manifestDigest,
+                researchInput == null || researchInput.isNull() ? null : researchInput.toString(),
+                versionId);
+    }
+
+    public void mergeResearchInput(UUID versionId, JsonNode researchInput) {
+        jdbcTemplate.update(
+                """
+                        UPDATE connector_versions
+                        SET research_input_json = ?::jsonb,
+                            research_status = 'RUNNING'
+                        WHERE id = ?
+                        """,
+                researchInput.toString(),
+                versionId);
     }
 
     PipelineExecutionRow createExecution(UUID connectorId, UUID versionId, String status, String currentStage) {
@@ -91,10 +134,12 @@ public class PipelineExecutionRepository {
     List<PipelineStageRow> findStages(UUID executionId) {
         return jdbcTemplate.query(
                 """
-                        SELECT id, execution_id, name, status, started_at, finished_at
+                        SELECT id, execution_id, name, status, started_at, finished_at,
+                               result_json::text AS result_json
                         FROM pipeline_stages
                         WHERE execution_id = ?
                         ORDER BY CASE name
+                            WHEN 'RESEARCH' THEN 0
                             WHEN 'AI_GENERATE' THEN 1
                             WHEN 'VALIDATE' THEN 2
                             WHEN 'AI_REVIEW' THEN 3
@@ -111,6 +156,29 @@ public class PipelineExecutionRepository {
                         """,
                 this::mapStage,
                 executionId);
+    }
+
+    Optional<JsonNode> findStageResult(UUID executionId, String stageName) {
+        List<JsonNode> rows = jdbcTemplate.query(
+                """
+                        SELECT result_json::text AS result_json
+                        FROM pipeline_stages
+                        WHERE execution_id = ? AND name = ?
+                        """,
+                (rs, rowNum) -> {
+                    String raw = rs.getString("result_json");
+                    if (raw == null || raw.isBlank()) {
+                        return null;
+                    }
+                    try {
+                        return objectMapper.readTree(raw);
+                    } catch (Exception e) {
+                        throw new SQLException("Failed to parse stage result_json", e);
+                    }
+                },
+                executionId,
+                stageName);
+        return rows.stream().filter(node -> node != null && !node.isNull()).findFirst();
     }
 
     public void updateExecution(UUID executionId, String status, String currentStage, OffsetDateTime finishedAt) {
@@ -210,24 +278,43 @@ public class PipelineExecutionRepository {
     }
 
     private PipelineStageRow mapStage(ResultSet rs, int rowNum) throws SQLException {
+        JsonNode result = null;
+        String resultRaw = rs.getString("result_json");
+        if (resultRaw != null && !resultRaw.isBlank()) {
+            try {
+                result = objectMapper.readTree(resultRaw);
+            } catch (Exception e) {
+                throw new SQLException("Failed to parse stage result_json", e);
+            }
+        }
         return new PipelineStageRow(
                 UUID.fromString(rs.getString("id")),
                 UUID.fromString(rs.getString("execution_id")),
                 rs.getString("name"),
                 rs.getString("status"),
                 rs.getObject("started_at", OffsetDateTime.class),
-                rs.getObject("finished_at", OffsetDateTime.class));
+                rs.getObject("finished_at", OffsetDateTime.class),
+                result);
     }
 
     private ConnectorVersionRef mapConnectorVersion(ResultSet rs, int rowNum) throws SQLException {
         try {
+            String researchInputRaw = rs.getString("research_input_json");
+            JsonNode researchInput = researchInputRaw == null || researchInputRaw.isBlank()
+                    ? null
+                    : objectMapper.readTree(researchInputRaw);
             return new ConnectorVersionRef(
                     UUID.fromString(rs.getString("id")),
                     UUID.fromString(rs.getString("connector_id")),
                     rs.getInt("version_number"),
                     objectMapper.readTree(rs.getString("manifest_json")),
                     rs.getString("content_digest"),
-                    rs.getString("artifact_uri"));
+                    rs.getString("artifact_uri"),
+                    researchInput,
+                    rs.getString("research_status"),
+                    rs.getString("research_result_uri"),
+                    rs.getString("research_api_model_digest"),
+                    rs.getString("research_manifest_digest"));
         } catch (Exception ex) {
             throw new SQLException("Failed to read connector version manifest", ex);
         }
@@ -239,14 +326,31 @@ public class PipelineExecutionRepository {
             int versionNumber,
             JsonNode manifest,
             String contentDigest,
-            String artifactUri) {
+            String artifactUri,
+            JsonNode researchInput,
+            String researchStatus,
+            String researchResultUri,
+            String researchApiModelDigest,
+            String researchManifestDigest) {
+        public boolean needsResearch() {
+            if (researchInput == null || researchInput.isNull() || researchInput.isMissingNode()) {
+                return false;
+            }
+            return !"SUCCESS".equalsIgnoreCase(researchStatus);
+        }
     }
 
     public record PipelineExecutionRow(UUID id, UUID connectorId, UUID versionId, String status, String currentStage,
             OffsetDateTime createdAt, OffsetDateTime finishedAt) {
     }
 
-    record PipelineStageRow(UUID id, UUID executionId, String name, String status, OffsetDateTime startedAt,
-            OffsetDateTime finishedAt) {
+    record PipelineStageRow(
+            UUID id,
+            UUID executionId,
+            String name,
+            String status,
+            OffsetDateTime startedAt,
+            OffsetDateTime finishedAt,
+            JsonNode result) {
     }
 }

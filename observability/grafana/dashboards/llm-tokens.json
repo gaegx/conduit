@@ -1,0 +1,163 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Total LLM tokens (range)",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 0 },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Prompt tokens",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT sum(toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'prompt_tokens'))) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Completion tokens",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT sum(toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'completion_tokens'))) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "LLM calls",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT count() AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Tokens over time (by model)",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "fillOpacity": 15, "stacking": { "mode": "normal" } } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["sum"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 0,
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'model') AS metric,\n  sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\nGROUP BY time, metric\nORDER BY time"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Tokens by Research role",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "fillOpacity": 15, "stacking": { "mode": "normal" } } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["sum"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 0,
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'role') AS metric,\n  sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\nGROUP BY time, metric\nORDER BY time"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "LLM call latency (ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "fillOpacity": 10 } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 0,
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'role') AS metric,\n  avg(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.latency_ms'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\nGROUP BY time, metric\nORDER BY time"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Recent LLM calls",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "options": { "showHeader": true },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT\n  ts AS time,\n  execution_id,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'model') AS model,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'role') AS role,\n  toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'prompt_tokens')) AS prompt_tokens,\n  toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'completion_tokens')) AS completion_tokens,\n  JSONExtractFloat(payload, 'value') AS total_tokens,\n  JSONExtractFloat(payload, 'latencyMs') AS latency_ms\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\nORDER BY ts DESC\nLIMIT 100"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["diploma", "llm", "research"],
+  "templating": {
+    "list": [
+      {
+        "name": "execution",
+        "label": "Execution",
+        "type": "query",
+        "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+        "query": "SELECT 'all' AS execution_id UNION ALL SELECT DISTINCT execution_id FROM telemetry_events WHERE JSONExtractString(payload, 'name') = 'llm.tokens' AND ts >= now() - INTERVAL 7 DAY ORDER BY execution_id",
+        "current": { "text": "all", "value": "all" },
+        "includeAll": false,
+        "multi": false,
+        "refresh": 2
+      }
+    ]
+  },
+  "time": { "from": "now-24h", "to": "now" },
+  "timezone": "browser",
+  "title": "LLM token consumption",
+  "uid": "diploma-llm-tokens",
+  "version": 1
+}

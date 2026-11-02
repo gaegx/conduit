@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
-class ConnectorService {
+public class ConnectorService {
 
     private final ConnectorRepository repository;
     private final ManifestDocumentResolver documentResolver;
@@ -51,17 +51,51 @@ class ConnectorService {
         if (request == null || request.name() == null || request.name().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Connector name is required");
         }
+
+        boolean researchPath = request.researchInput() != null
+                && !request.researchInput().isNull()
+                && request.researchInput().isObject();
+        if (researchPath) {
+            validateResearchInput(request.researchInput());
+        }
+
         JsonNode manifest = documentResolver.resolve(request);
         manifestValidator.validate(manifest);
-        String canonicalYaml = canonicalizer.canonicalYaml(request.manifestYaml(), manifest);
+        String sourceYaml = researchPath ? null : request.manifestYaml();
+        String canonicalYaml = canonicalizer.canonicalYaml(sourceYaml, manifest);
         byte[] bytes = canonicalYaml.getBytes(StandardCharsets.UTF_8);
-        String digest = ContentDigests.sha256(bytes);
+        String digest = researchPath
+                ? "sha256:pending-research"
+                : ContentDigests.sha256(bytes);
 
         AllocatedVersion allocated = repository.allocateCreate(
-                request.name().trim(), manifest, canonicalYaml, digest, "MANIFEST");
+                request.name().trim(),
+                manifest,
+                canonicalYaml,
+                digest,
+                researchPath ? "RESEARCH_DRAFT" : "MANIFEST",
+                researchPath ? request.researchInput() : null,
+                researchPath ? "PENDING" : "SUCCESS");
         String uri = artifactStore.putManifest(allocated.connectorId(), allocated.versionId(), bytes);
         repository.updateArtifactUri(allocated.versionId(), uri);
         return toResponse(repository.findById(allocated.connectorId()).orElseThrow());
+    }
+
+    /**
+     * Replaces draft / prior version bytes with Research SUCCESS Manifest (platform SoT).
+     */
+    @Transactional
+    public void applyResearchedManifest(UUID connectorId, UUID versionId, String manifestYaml) {
+        if (manifestYaml == null || manifestYaml.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "research.finished SUCCESS requires manifestYaml");
+        }
+        JsonNode manifest = canonicalizer.parseYaml(manifestYaml);
+        manifestValidator.validate(manifest);
+        String canonicalYaml = canonicalizer.canonicalYaml(manifestYaml, manifest);
+        byte[] bytes = canonicalYaml.getBytes(StandardCharsets.UTF_8);
+        String digest = ContentDigests.sha256(bytes);
+        String uri = artifactStore.putManifest(connectorId, versionId, bytes);
+        repository.replaceVersionManifest(versionId, manifest, canonicalYaml, digest, uri, "MANIFEST");
     }
 
     @Transactional
@@ -104,7 +138,31 @@ class ConnectorService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector not found"));
     }
 
+    private void validateResearchInput(JsonNode input) {
+        boolean hasSource = hasText(input, "openapiInline")
+                || hasText(input, "openapiUrl")
+                || hasText(input, "docsText")
+                || hasText(input, "sourceUrl")
+                || (input.has("githubSource") && input.get("githubSource").isObject());
+        if (!hasSource) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "researchInput requires openapiInline, openapiUrl, docsText, sourceUrl, or githubSource");
+        }
+        if (!hasText(input, "userIntent")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "researchInput.userIntent is required");
+        }
+    }
+
+    private static boolean hasText(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value != null && value.isTextual() && !value.asText().isBlank();
+    }
+
     private byte[] loadVerifiedBytes(VersionArtifact artifact) {
+        if (artifact.contentDigest() != null && artifact.contentDigest().startsWith("sha256:pending")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Research draft has no verified manifest yet; finish RESEARCH first");
+        }
         if (artifact.artifactUri() != null
                 && !artifact.artifactUri().startsWith("legacy://")
                 && !artifact.artifactUri().startsWith("pending://")) {

@@ -26,14 +26,30 @@ class ConnectorRepository {
     /**
      * Creates connector + v1 and returns allocated ids before artifact URI is known.
      */
-    AllocatedVersion allocateCreate(String name, JsonNode manifest, String manifestYaml, String contentDigest,
-            String packageKind) {
+    AllocatedVersion allocateCreate(
+            String name,
+            JsonNode manifest,
+            String manifestYaml,
+            String contentDigest,
+            String packageKind,
+            JsonNode researchInput,
+            String researchStatus) {
         UUID connectorId = UUID.randomUUID();
         UUID versionId = UUID.randomUUID();
         jdbcTemplate.update(
                 "INSERT INTO connectors (id, name) VALUES (?, ?)",
                 connectorId, name);
-        insertVersion(versionId, connectorId, 1, manifest, manifestYaml, contentDigest, "pending://", packageKind);
+        insertVersion(
+                versionId,
+                connectorId,
+                1,
+                manifest,
+                manifestYaml,
+                contentDigest,
+                "pending://",
+                packageKind,
+                researchInput,
+                researchStatus);
         return new AllocatedVersion(connectorId, versionId, 1);
     }
 
@@ -49,8 +65,17 @@ class ConnectorRepository {
                 connectorId);
         int versionNumber = next == null ? 1 : next;
         UUID versionId = UUID.randomUUID();
-        insertVersion(versionId, connectorId, versionNumber, manifest, manifestYaml, contentDigest, "pending://",
-                packageKind);
+        insertVersion(
+                versionId,
+                connectorId,
+                versionNumber,
+                manifest,
+                manifestYaml,
+                contentDigest,
+                "pending://",
+                packageKind,
+                null,
+                "SUCCESS");
         return new AllocatedVersion(connectorId, versionId, versionNumber);
     }
 
@@ -58,6 +83,31 @@ class ConnectorRepository {
         jdbcTemplate.update(
                 "UPDATE connector_versions SET artifact_uri = ? WHERE id = ?",
                 artifactUri, versionId);
+    }
+
+    void replaceVersionManifest(
+            UUID versionId,
+            JsonNode manifest,
+            String manifestYaml,
+            String contentDigest,
+            String artifactUri,
+            String packageKind) {
+        jdbcTemplate.update(
+                """
+                        UPDATE connector_versions
+                        SET manifest_json = ?::jsonb,
+                            manifest_yaml = ?,
+                            content_digest = ?,
+                            artifact_uri = ?,
+                            package_kind = ?
+                        WHERE id = ?
+                        """,
+                manifest.toString(),
+                manifestYaml,
+                contentDigest,
+                artifactUri,
+                packageKind,
+                versionId);
     }
 
     Optional<VersionArtifact> findLatestArtifact(UUID connectorId) {
@@ -124,16 +174,27 @@ class ConnectorRepository {
             String manifestYaml,
             String contentDigest,
             String artifactUri,
-            String packageKind) {
+            String packageKind,
+            JsonNode researchInput,
+            String researchStatus) {
         jdbcTemplate.update(
                 """
                         INSERT INTO connector_versions
                             (id, connector_id, version_number, manifest_json, status, immutable,
-                             content_digest, artifact_uri, package_kind, manifest_yaml)
-                        VALUES (?, ?, ?, ?::jsonb, 'CREATED', true, ?, ?, ?, ?)
+                             content_digest, artifact_uri, package_kind, manifest_yaml,
+                             research_input_json, research_status)
+                        VALUES (?, ?, ?, ?::jsonb, 'CREATED', true, ?, ?, ?, ?, ?::jsonb, ?)
                         """,
-                versionId, connectorId, versionNumber, manifest.toString(),
-                contentDigest, artifactUri, packageKind, manifestYaml);
+                versionId,
+                connectorId,
+                versionNumber,
+                manifest.toString(),
+                contentDigest,
+                artifactUri,
+                packageKind,
+                manifestYaml,
+                researchInput == null || researchInput.isNull() ? null : researchInput.toString(),
+                researchStatus);
     }
 
     private ConnectorRow mapRow(ResultSet rs, int rowNum) throws SQLException {

@@ -175,6 +175,30 @@ Import creates a **new** version (re-validate + pipeline). Sandbox/deploy load t
 
 See `docs/design/connector-artifact-trust.md`.
 
+## Observability (Grafana + Loki)
+
+Compose also starts:
+
+| Service | Port | Purpose |
+|---------|------|---------|
+| Grafana | 3000 | Dashboards (perf, LLM tokens, logs) |
+| Loki | 3100 | Log store |
+| Alloy | — | Docker log shipper → Loki |
+
+Login: **admin / admin**. Provisioned dashboards:
+
+- **Connector performance** — latency avg/p95, request/error rate, pipeline stage durations
+- **LLM token consumption** — prompt/completion/total by model & Research role
+- **Platform logs** — Loki explore by compose service
+
+Telemetry path: connector-runner / Research → Redis `platform.telemetry` → analytics → ClickHouse. LLM token metrics require `APP_LLM_ENABLED=true` + OpenRouter key on `research`.
+
+## Stand verification (Research UI)
+
+Checklist for Research → Manifest E2E on a stand (UI, NEEDS_INPUT, manifest, optional Grafana):
+
+[`docs/runbooks/research-frontend-e2e-stand.md`](docs/runbooks/research-frontend-e2e-stand.md)
+
 ## Frontend
 
 The frontend is intentionally kept as a Vite dev server for the local MVP path:
@@ -183,4 +207,10 @@ The frontend is intentionally kept as a Vite dev server for the local MVP path:
 cd frontend
 npm install
 npm run dev
+```
+
+Optional:
+
+```powershell
+$env:VITE_GRAFANA_URL = "http://localhost:3000"
 ```

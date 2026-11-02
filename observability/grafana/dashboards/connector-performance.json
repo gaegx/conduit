@@ -1,0 +1,180 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Requests (range)",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.requests'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\n  AND ($connector = 'all' OR connector_id = $connector)"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Errors (range)",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.errors'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\n  AND ($connector = 'all' OR connector_id = $connector)"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Avg latency",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": { "unit": "ms", "decimals": 1 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT avg(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.latency_ms'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\n  AND ($connector = 'all' OR connector_id = $connector)"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "p95 latency",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": { "unit": "ms", "decimals": 1 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT quantileExact(0.95)(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.latency_ms'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\n  AND ($connector = 'all' OR connector_id = $connector)"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Connector latency (ms)",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "fillOpacity": 8, "spanNulls": true } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["mean", "max", "p95"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 0,
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  'avg' AS metric,\n  avg(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.latency_ms'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\n  AND ($connector = 'all' OR connector_id = $connector)\nGROUP BY time\nORDER BY time"
+        },
+        {
+          "refId": "B",
+          "format": 0,
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  'p95' AS metric,\n  quantileExact(0.95)(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.latency_ms'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\n  AND ($connector = 'all' OR connector_id = $connector)\nGROUP BY time\nORDER BY time"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Request / error rate",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "fillOpacity": 20, "stacking": { "mode": "normal" } } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["sum"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 0,
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(payload, 'name') AS metric,\n  sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') IN ('connector.requests', 'connector.errors')\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\n  AND ($connector = 'all' OR connector_id = $connector)\nGROUP BY time, metric\nORDER BY time"
+        }
+      ]
+    },
+    {
+      "type": "bargauge",
+      "title": "Pipeline stage duration (latest execution filter)",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 13 },
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "fieldConfig": {
+        "defaults": { "unit": "s", "min": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 30 }, { "color": "red", "value": 120 }] } },
+        "overrides": []
+      },
+      "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"] }, "showUnfilled": true },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT\n  s.name AS metric,\n  EXTRACT(EPOCH FROM (COALESCE(s.finished_at, NOW()) - s.started_at)) AS value\nFROM pipeline_stages s\nJOIN pipeline_executions e ON e.id = s.execution_id\nWHERE s.started_at IS NOT NULL\n  AND ($execution = 'all' OR e.id::text = $execution)\n  AND ($connector = 'all' OR e.connector_id::text = $connector)\n  AND e.created_at >= NOW() - INTERVAL '7 days'\nORDER BY\n  CASE s.name\n    WHEN 'RESEARCH' THEN 0 WHEN 'AI_GENERATE' THEN 1 WHEN 'VALIDATE' THEN 2\n    WHEN 'AI_REVIEW' THEN 3 WHEN 'BUILD' THEN 4 WHEN 'SANDBOX' THEN 5\n    WHEN 'TEST' THEN 6 WHEN 'ANALYZE' THEN 7 WHEN 'QUALITY_GATES' THEN 8\n    WHEN 'APPROVAL' THEN 9 WHEN 'DEPLOY' THEN 10 WHEN 'RUNNING' THEN 11 ELSE 99\n  END,\n  e.created_at DESC\nLIMIT 12",
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "HTTP status tags (connector.requests)",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 13 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "options": { "showHeader": true },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'status') AS http_status,\n  sum(JSONExtractFloat(payload, 'value')) AS requests\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.requests'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\n  AND ($connector = 'all' OR connector_id = $connector)\nGROUP BY http_status\nORDER BY requests DESC"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["diploma", "performance", "connector"],
+  "templating": {
+    "list": [
+      {
+        "name": "execution",
+        "label": "Execution",
+        "type": "query",
+        "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+        "query": "SELECT 'all' AS execution_id UNION ALL SELECT DISTINCT execution_id FROM telemetry_events WHERE ts >= now() - INTERVAL 7 DAY ORDER BY execution_id",
+        "current": { "text": "all", "value": "all" },
+        "includeAll": false,
+        "multi": false,
+        "refresh": 2
+      },
+      {
+        "name": "connector",
+        "label": "Connector",
+        "type": "query",
+        "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+        "query": "SELECT 'all' AS connector_id UNION ALL SELECT DISTINCT connector_id FROM telemetry_events WHERE ts >= now() - INTERVAL 7 DAY ORDER BY connector_id",
+        "current": { "text": "all", "value": "all" },
+        "includeAll": false,
+        "multi": false,
+        "refresh": 2
+      }
+    ]
+  },
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "browser",
+  "title": "Connector performance",
+  "uid": "diploma-connector-perf",
+  "version": 1
+}

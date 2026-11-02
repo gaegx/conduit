@@ -7,6 +7,7 @@ import com.diploma.platform.research.api.StudyRequest;
 import com.diploma.platform.research.ResearchOrchestrator;
 import com.diploma.platform.research.ResearchResult;
 import com.diploma.platform.research.ResearchStatus;
+import com.diploma.platform.research.telemetry.ResearchRunContext;
 import com.diploma.platform.events.EventEnvelope;
 import com.diploma.platform.events.EventType;
 import com.diploma.platform.events.PipelineStageName;
@@ -47,9 +48,14 @@ public class ResearchCommandConsumer {
         }
         try {
             StudyRequest request = toStudyRequest(command.payload());
-            ResearchResult result = researchOrchestrator.run(request);
             int round = command.payload().path("round").asInt(0);
-            factPublisher.publish(finishedEnvelope(command, toFinishedPayload(result, round)));
+            ResearchResult[] holder = new ResearchResult[1];
+            ResearchRunContext.run(
+                    command.connectorId(),
+                    command.executionId(),
+                    command.versionId(),
+                    () -> holder[0] = researchOrchestrator.run(request));
+            factPublisher.publish(finishedEnvelope(command, toFinishedPayload(holder[0], round)));
         } catch (RuntimeException e) {
             log.error("research.start failed executionId={}", command.executionId(), e);
             ObjectNode errorPayload = objectMapper.createObjectNode();
@@ -89,12 +95,17 @@ public class ResearchCommandConsumer {
         if (result.apiModel() != null
                 && objectMapper.valueToTree(result.apiModel()).toString().length() < INLINE_YAML_MAX_CHARS) {
             payload.set("apiModel", result.apiModel());
+            payload.put("apiModelDigest", sha256Utf8(objectMapper.valueToTree(result.apiModel()).toString()));
         } else {
             payload.putNull("apiModel");
         }
 
         if (result.manifestYaml() != null && result.manifestYaml().length() < INLINE_YAML_MAX_CHARS) {
             payload.put("manifestYaml", result.manifestYaml());
+            payload.put("manifestDigest", sha256Utf8(result.manifestYaml()));
+            if (result.status() == ResearchStatus.SUCCESS) {
+                payload.put("resultUri", "inline://research/manifest");
+            }
         } else {
             payload.putNull("manifestYaml");
         }
@@ -136,5 +147,15 @@ public class ResearchCommandConsumer {
                 PipelineStageName.RESEARCH,
                 Instant.now(),
                 payload);
+    }
+
+    private static String sha256Utf8(String text) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "sha256:" + java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 not available", e);
+        }
     }
 }

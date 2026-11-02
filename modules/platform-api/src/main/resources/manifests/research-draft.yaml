@@ -1,0 +1,21 @@
+apiVersion: connector.diploma/v1
+kind: Connector
+metadata:
+  id: research-draft
+  name: Research draft
+  version: "0"
+spec:
+  transport: http
+  source:
+    method: GET
+    url: https://example.invalid/research-pending
+  auth:
+    type: none
+  polling:
+    interval: 60s
+    timeout: 10s
+  output:
+    topic: connectors.research-pending
+  map:
+    eventType: RESEARCH_PENDING
+    fields: {}
