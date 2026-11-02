@@ -1,6 +1,3 @@
-https://github:
-  com/gaegx/diploma:
-    git:
 services:
   postgres:
     image: postgres:16
