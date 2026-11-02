@@ -4,16 +4,27 @@ Vite React TypeScript app for the MVP control plane.
 
 ## Run
 
+### Docker Compose (preferred on stand)
+
+```bash
+docker compose up -d --build frontend
+```
+
+UI: http://localhost:5173 — nginx serves the SPA and proxies `/api` to `platform-api`, `/api/metrics` to `analytics`.
+
+### Vite dev server
+
 ```bash
 npm install
 npm run dev
 ```
 
-The frontend calls `platform-api` at `http://localhost:8080` by default. Override with:
+Dev defaults to `http://localhost:8080` / `http://localhost:8082`. Override with:
 
 ```bash
 VITE_PLATFORM_API_URL=http://localhost:8080
 VITE_ANALYTICS_API_URL=http://localhost:8082
+VITE_GRAFANA_URL=http://localhost:3001
 ```
 
 ## Authentication

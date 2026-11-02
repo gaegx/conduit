@@ -8,7 +8,7 @@ Maven multi-module monorepo (`modules/`) with Docker Compose for the local demo 
 | Data plane | `sandbox-runtime` | 8081 |
 | Telemetry | `analytics` | 8082 |
 | Research (independent) | `services/research` | 8084 |
-| Frontend | `frontend` | 5173 |
+| Frontend | `frontend` (Compose nginx) | 5173 |
 | Postgres | Compose infra | 5432 |
 | Redis | Compose infra | 6379 |
 | ClickHouse HTTP/native | Compose infra | 8123 / 9000 |
@@ -43,6 +43,7 @@ Compose builds and starts:
 - `analytics` with ClickHouse and Redis
 - `research` on `:8084` (independent service; Redis `research.start` / `research.finished`)
 - `minio` service (image `pgsty/silo`) for connector artifact blobs (`contentDigest` / `artifactUri`). Upstream `minio/minio` was removed from Docker Hub.
+- `frontend` on `:5173` (nginx SPA; proxies `/api` → platform-api, `/api/metrics` → analytics)
 
 The sandbox runtime uses the Docker socket to spawn connector containers. On Docker Desktop for Windows, `docker-compose.yml` mounts it as:
 
@@ -204,7 +205,9 @@ Mentor deck: [`docs/Diploma-Platform-mentor.pptx`](docs/Diploma-Platform-mentor.
 
 ## Frontend
 
-The frontend is intentionally kept as a Vite dev server for the local MVP path:
+Compose serves the UI at **http://localhost:5173** (nginx + reverse proxy to APIs).
+
+For hot-reload local development instead of the image:
 
 ```powershell
 cd frontend
@@ -212,7 +215,7 @@ npm install
 npm run dev
 ```
 
-Optional:
+Optional Grafana link override (Compose build-arg / Vite env):
 
 ```powershell
 $env:VITE_GRAFANA_URL = "http://localhost:3001"

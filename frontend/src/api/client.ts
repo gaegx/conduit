@@ -1,5 +1,10 @@
-export const API_BASE_URL = import.meta.env.VITE_PLATFORM_API_URL ?? 'http://localhost:8080'
-export const ANALYTICS_BASE_URL = import.meta.env.VITE_ANALYTICS_API_URL ?? 'http://localhost:8082'
+// Dev: hit published platform/analytics ports. Compose/nginx build sets empty → same-origin /api.
+export const API_BASE_URL =
+  import.meta.env.VITE_PLATFORM_API_URL ??
+  (import.meta.env.DEV ? 'http://localhost:8080' : '')
+export const ANALYTICS_BASE_URL =
+  import.meta.env.VITE_ANALYTICS_API_URL ??
+  (import.meta.env.DEV ? 'http://localhost:8082' : '')
 
 const TOKEN_KEY = 'diploma.jwt'
 

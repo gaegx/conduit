@@ -17,7 +17,9 @@ docker compose ps
 
 Опционально для observability: `grafana`, `loki`, `alloy`, `clickhouse`.
 
-Frontend (отдельно от Compose):
+Frontend входит в Compose (`frontend` → http://\<host\>:5173). nginx проксирует `/api` на platform-api и `/api/metrics` на analytics.
+
+Локальная разработка с hot-reload (опционально):
 
 ```powershell
 cd frontend
@@ -27,18 +29,17 @@ npm run dev
 
 | Что | URL / значение |
 |-----|----------------|
-| UI | http://localhost:5173 (или URL стенда) |
+| UI (Compose) | http://localhost:5173 |
 | platform-api | http://localhost:8080 |
 | research | http://localhost:8084 |
 | Grafana | http://localhost:3001 |
 | Login UI / Grafana | `admin` / `admin` |
 
-Убедиться, что UI ходит в нужный API:
+Если Grafana на другом хосте/порте при сборке образа:
 
 ```powershell
-$env:VITE_PLATFORM_API_URL = "http://<stand-host>:8080"
-$env:VITE_ANALYTICS_API_URL = "http://<stand-host>:8082"
 $env:VITE_GRAFANA_URL = "http://<stand-host>:3001"
+docker compose build frontend
 ```
 
 ---

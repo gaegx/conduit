@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-ssr
+.git
+*.md
+.oxlintrc.json
+src/**/*.test.ts
+src/**/*.test.tsx

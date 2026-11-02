@@ -216,6 +216,21 @@ services:
       postgres:
         condition: service_healthy
 
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_PLATFORM_API_URL: ""
+        VITE_ANALYTICS_API_URL: ""
+        VITE_GRAFANA_URL: ${VITE_GRAFANA_URL:-http://localhost:3001}
+    ports: ["5173:80"]
+    depends_on:
+      platform-api:
+        condition: service_started
+      analytics:
+        condition: service_started
+
 volumes:
   postgres_data:
   clickhouse_data:
