@@ -88,6 +88,8 @@ services:
       minio:
         condition: service_healthy
 
+  # One-shot: only builds/tags diploma/connector-runner:local for sandbox-runtime.
+  # Exiting immediately is expected (entrypoint true); not a long-running service.
   connector-runner:
     build:
       context: .
@@ -200,7 +202,8 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/connector-performance.json
-    ports: ["3000:3000"]
+    # Host 3001 avoids clash with other Grafana / apps already on :3000.
+    ports: ["3001:3000"]
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro

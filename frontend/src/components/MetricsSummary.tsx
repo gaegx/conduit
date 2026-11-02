@@ -6,7 +6,7 @@ type MetricsSummaryProps = {
   connectorId?: string
 }
 
-const GRAFANA_BASE = import.meta.env.VITE_GRAFANA_URL ?? 'http://localhost:3000'
+const GRAFANA_BASE = import.meta.env.VITE_GRAFANA_URL ?? 'http://localhost:3001'
 
 function num(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) {

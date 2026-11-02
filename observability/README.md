@@ -4,7 +4,7 @@ Local product observability for Diploma Platform.
 
 ## Components
 
-- **Grafana** `:3000` — dashboards (admin/admin)
+- **Grafana** host `:3001` → container `:3000` — dashboards (admin/admin)
 - **Loki** `:3100` — log aggregation
 - **Grafana Alloy** — ships Docker container logs to Loki
 - **ClickHouse** (existing analytics) — `telemetry_events` / `telemetry_metrics`

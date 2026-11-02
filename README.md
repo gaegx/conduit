@@ -181,7 +181,7 @@ Compose also starts:
 
 | Service | Port | Purpose |
 |---------|------|---------|
-| Grafana | 3000 | Dashboards (perf, LLM tokens, logs) |
+| Grafana | 3001 (container 3000) | Dashboards (perf, LLM tokens, logs) |
 | Loki | 3100 | Log store |
 | Alloy | — | Docker log shipper → Loki |
 
@@ -214,5 +214,5 @@ npm run dev
 Optional:
 
 ```powershell
-$env:VITE_GRAFANA_URL = "http://localhost:3000"
+$env:VITE_GRAFANA_URL = "http://localhost:3001"
 ```
