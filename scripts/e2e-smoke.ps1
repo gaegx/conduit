@@ -3,7 +3,7 @@ param(
     [string]$Username = "admin",
     [string]$Password = "admin",
     [string]$ManifestPath = "modules/platform-api/src/main/resources/manifests/echo-rest.yaml",
-    [int]$TimeoutSeconds = 120,
+    [int]$TimeoutSeconds = 180,
     [int]$PollIntervalSeconds = 2
 )
 

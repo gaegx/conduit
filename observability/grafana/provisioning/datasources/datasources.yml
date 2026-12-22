@@ -31,7 +31,7 @@ datasources:
       queryTimeout: 60
       validateSql: false
     secureJsonData:
-      password: clickhouse
+      password: ${CLICKHOUSE_PASSWORD}
 
   - name: Postgres
     uid: postgres
@@ -46,4 +46,14 @@ datasources:
       postgresVersion: 1600
       timescaledb: false
     secureJsonData:
-      password: platform
+      password: ${POSTGRES_PASSWORD}
+
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s

@@ -20,7 +20,7 @@
         {
           "refId": "A",
           "format": 1,
-          "rawSql": "SELECT sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)"
+          "rawSql": "SELECT sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND (${execution:sqlstring} = 'all' OR execution_id = ${execution:sqlstring})"
         }
       ]
     },
@@ -35,7 +35,7 @@
         {
           "refId": "A",
           "format": 1,
-          "rawSql": "SELECT sum(toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'prompt_tokens'))) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)"
+          "rawSql": "SELECT sum(toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'prompt_tokens'))) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND (${execution:sqlstring} = 'all' OR execution_id = ${execution:sqlstring})"
         }
       ]
     },
@@ -50,7 +50,7 @@
         {
           "refId": "A",
           "format": 1,
-          "rawSql": "SELECT sum(toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'completion_tokens'))) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)"
+          "rawSql": "SELECT sum(toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'completion_tokens'))) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND (${execution:sqlstring} = 'all' OR execution_id = ${execution:sqlstring})"
         }
       ]
     },
@@ -65,7 +65,7 @@
         {
           "refId": "A",
           "format": 1,
-          "rawSql": "SELECT count() AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)"
+          "rawSql": "SELECT count() AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND (${execution:sqlstring} = 'all' OR execution_id = ${execution:sqlstring})"
         }
       ]
     },
@@ -83,7 +83,7 @@
         {
           "refId": "A",
           "format": 0,
-          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'model') AS metric,\n  sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\nGROUP BY time, metric\nORDER BY time"
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'model') AS metric,\n  sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND (${execution:sqlstring} = 'all' OR execution_id = ${execution:sqlstring})\nGROUP BY time, metric\nORDER BY time"
         }
       ]
     },
@@ -101,7 +101,7 @@
         {
           "refId": "A",
           "format": 0,
-          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'role') AS metric,\n  sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\nGROUP BY time, metric\nORDER BY time"
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'role') AS metric,\n  sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND (${execution:sqlstring} = 'all' OR execution_id = ${execution:sqlstring})\nGROUP BY time, metric\nORDER BY time"
         }
       ]
     },
@@ -119,7 +119,7 @@
         {
           "refId": "A",
           "format": 0,
-          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'role') AS metric,\n  avg(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.latency_ms'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\nGROUP BY time, metric\nORDER BY time"
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'role') AS metric,\n  avg(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.latency_ms'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND (${execution:sqlstring} = 'all' OR execution_id = ${execution:sqlstring})\nGROUP BY time, metric\nORDER BY time"
         }
       ]
     },
@@ -133,7 +133,7 @@
         {
           "refId": "A",
           "format": 1,
-          "rawSql": "SELECT\n  ts AS time,\n  execution_id,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'model') AS model,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'role') AS role,\n  toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'prompt_tokens')) AS prompt_tokens,\n  toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'completion_tokens')) AS completion_tokens,\n  JSONExtractFloat(payload, 'value') AS total_tokens,\n  JSONExtractFloat(payload, 'latencyMs') AS latency_ms\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND ($execution = 'all' OR execution_id = $execution)\nORDER BY ts DESC\nLIMIT 100"
+          "rawSql": "SELECT\n  ts AS time,\n  execution_id,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'model') AS model,\n  JSONExtractString(JSONExtractRaw(payload, 'tags'), 'role') AS role,\n  toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'prompt_tokens')) AS prompt_tokens,\n  toFloat64OrZero(JSONExtractString(JSONExtractRaw(payload, 'tags'), 'completion_tokens')) AS completion_tokens,\n  JSONExtractFloat(payload, 'value') AS total_tokens,\n  JSONExtractFloat(payload, 'latencyMs') AS latency_ms\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'llm.tokens'\n  AND ts >= $__fromTime AND ts <= $__toTime\n  AND (${execution:sqlstring} = 'all' OR execution_id = ${execution:sqlstring})\nORDER BY ts DESC\nLIMIT 100"
         }
       ]
     }

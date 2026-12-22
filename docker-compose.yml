@@ -32,15 +32,18 @@ services:
     ports: ["8123:8123", "9000:9000"]
     volumes:
       - clickhouse_data:/var/lib/clickhouse
+      - ./observability/clickhouse/prometheus.xml:/etc/clickhouse-server/config.d/prometheus.xml:ro
     ulimits:
       nofile:
         soft: 262144
         hard: 262144
     healthcheck:
-      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      # Password is required once CLICKHOUSE_PASSWORD is set.
+      test: ["CMD", "clickhouse-client", "--user", "default", "--password", "clickhouse", "--query", "SELECT 1"]
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 30
+      start_period: 20s
 
   # MinIO CE images were removed from Docker Hub / Quay; Silo is a drop-in S3-compatible fork
   # (same MINIO_* env, /minio/* health, on-disk format). Service name stays "minio" for app URLs.
@@ -50,6 +53,7 @@ services:
     environment:
       MINIO_ROOT_USER: minio
       MINIO_ROOT_PASSWORD: minio12345
+      MINIO_PROMETHEUS_AUTH_TYPE: public
     ports: ["9002:9000", "9001:9001"]
     volumes:
       - minio_data:/data
@@ -72,6 +76,7 @@ services:
       APP_AUTH_ADMIN_USERNAME: admin
       APP_AUTH_ADMIN_PASSWORD: admin
       APP_JWT_SECRET: platform-api-dev-secret-32-bytes-minimum
+      APP_CONNECTOR_SECRETS_KEY: ${APP_CONNECTOR_SECRETS_KEY:-platform-connector-secrets-dev-key}
       APP_ARTIFACTS_TYPE: s3
       APP_ARTIFACTS_ENDPOINT: http://minio:9000
       APP_ARTIFACTS_BUCKET: connectors
@@ -79,6 +84,15 @@ services:
       APP_ARTIFACTS_SECRET_KEY: minio12345
       APP_ARTIFACTS_REGION: us-east-1
       APP_GITHUB_TOKEN: ${APP_GITHUB_TOKEN:-}
+      APP_CORS_ALLOWED_ORIGINS: "${APP_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}"
+      APP_ANALYTICS_BASE_URL: http://analytics:8082
+      APP_MAIL_ENABLED: ${APP_MAIL_ENABLED:-false}
+      APP_MAIL_HOST: ${APP_MAIL_HOST:-host.docker.internal}
+      APP_MAIL_PORT: ${APP_MAIL_PORT:-25}
+      APP_MAIL_FROM: ${APP_MAIL_FROM:-Conduit <conduit@gaegxh.tech>}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:5173}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports: ["8080:8080"]
     depends_on:
       postgres:
@@ -108,16 +122,20 @@ services:
       DOCKER_HOST: unix:///var/run/docker.sock
       SANDBOX_RUNTIME_DOCKER_IMAGE: diploma/connector-runner:local
       SANDBOX_RUNTIME_DOCKER_SANDBOX_DURATION_SEC: "20"
+      APP_JWT_SECRET: platform-api-dev-secret-32-bytes-minimum
+      APP_CONNECTOR_SECRETS_KEY: ${APP_CONNECTOR_SECRETS_KEY:-platform-connector-secrets-dev-key}
       APP_ARTIFACTS_TYPE: s3
       APP_ARTIFACTS_ENDPOINT: http://minio:9000
       APP_ARTIFACTS_BUCKET: connectors
       APP_ARTIFACTS_ACCESS_KEY: minio
       APP_ARTIFACTS_SECRET_KEY: minio12345
       APP_ARTIFACTS_REGION: us-east-1
-      # Optional: SECRET_OPENWEATHER_API_KEY=...
+      SECRET_OPENWEATHER_API_KEY: ${SECRET_OPENWEATHER_API_KEY:-}
+      SANDBOX_INSTANCE_STATE_DIR: /var/lib/sandbox-runtime/instances
     ports: ["8081:8081"]
     volumes:
       - //var/run/docker.sock:/var/run/docker.sock
+      - sandbox_instance_state:/var/lib/sandbox-runtime
     depends_on:
       redis:
         condition: service_healthy
@@ -137,11 +155,20 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       APP_JWT_SECRET: platform-api-dev-secret-32-bytes-minimum
+      APP_CORS_ALLOWED_ORIGINS: "${APP_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}"
+      APP_ARTIFACTS_TYPE: s3
+      APP_ARTIFACTS_ENDPOINT: http://minio:9000
+      APP_ARTIFACTS_BUCKET: connectors
+      APP_ARTIFACTS_ACCESS_KEY: minio
+      APP_ARTIFACTS_SECRET_KEY: minio12345
+      APP_ARTIFACTS_REGION: us-east-1
     ports: ["8082:8082"]
     depends_on:
       clickhouse:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      minio:
         condition: service_healthy
 
   # Independent Research service (not part of diploma-platform Maven reactor)
@@ -151,14 +178,29 @@ services:
       dockerfile: services/research/Dockerfile
     environment:
       APP_JWT_SECRET: platform-api-dev-secret-32-bytes-minimum
-      APP_LLM_ENABLED: "false"
+      APP_LLM_ENABLED: ${APP_LLM_ENABLED:-false}
+      APP_LLM_API_KEY: ${APP_LLM_API_KEY:-}
       APP_GITHUB_TOKEN: ${APP_GITHUB_TOKEN:-}
+      APP_LLM_BASE_URL: ${APP_LLM_BASE_URL:-https://openrouter.ai/api/v1}
+      APP_LLM_MODEL: ${APP_LLM_MODEL:-deepseek/deepseek-v4.1-flash}
+      APP_LLM_MODEL_FAST: ${APP_LLM_MODEL_FAST:-${APP_LLM_MODEL:-deepseek/deepseek-v4.1-flash}}
+      APP_LLM_MODEL_EXTRACT: ${APP_LLM_MODEL_EXTRACT:-${APP_LLM_MODEL:-deepseek/deepseek-v4.1-flash}}
+      APP_LLM_MODEL_CRITIC: ${APP_LLM_MODEL_CRITIC:-${APP_LLM_MODEL:-deepseek/deepseek-v4.1-flash}}
+      APP_CORS_ALLOWED_ORIGINS: "${APP_CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}"
       APP_RESEARCH_REDIS_ENABLED: "true"
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
+      APP_ARTIFACTS_TYPE: s3
+      APP_ARTIFACTS_ENDPOINT: http://minio:9000
+      APP_ARTIFACTS_BUCKET: connectors
+      APP_ARTIFACTS_ACCESS_KEY: minio
+      APP_ARTIFACTS_SECRET_KEY: minio12345
+      APP_ARTIFACTS_REGION: us-east-1
     ports: ["8084:8084"]
     depends_on:
       redis:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     logging:
       driver: json-file
@@ -193,15 +235,56 @@ services:
       loki:
         condition: service_healthy
 
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.69.0
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_EXPORTER_CHECK_SINGLE_STREAMS: db0=platform.commands,db0=platform.facts,db0=platform.telemetry
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    environment:
+      DATA_SOURCE_URI: postgres:5432/platform?sslmode=disable
+      DATA_SOURCE_USER: platform
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:-platform}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      redis-exporter:
+        condition: service_started
+      postgres-exporter:
+        condition: service_started
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
   grafana:
-    image: grafana/grafana:11.5.2
+    build:
+      context: ./observability/grafana
+      dockerfile: Dockerfile
+    image: diploma/grafana:local
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin
       GF_USERS_DEFAULT_THEME: light
       GF_AUTH_ANONYMOUS_ENABLED: "false"
-      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/connector-performance.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/platform-overview.json
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-clickhouse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-platform}
     # Host 3001 avoids clash with other Grafana / apps already on :3000.
     ports: ["3001:3000"]
     volumes:
@@ -215,6 +298,8 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      prometheus:
+        condition: service_started
 
   frontend:
     build:
@@ -238,3 +323,5 @@ volumes:
   loki_data:
   alloy_data:
   grafana_data:
+  prometheus_data:
+  sandbox_instance_state:

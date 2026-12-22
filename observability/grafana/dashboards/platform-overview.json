@@ -1,0 +1,699 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Connectors",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value FROM connectors",
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Live",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }, { "color": "green", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value FROM pipeline_executions WHERE status = 'SUCCESS' AND current_stage = 'RUNNING'",
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Waiting approval",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value FROM pipeline_executions WHERE status = 'WAITING_APPROVAL'",
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Failed executions",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT count(*) AS value FROM pipeline_executions WHERE status = 'FAILED'",
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Requests (range)",
+      "gridPos": { "h": 4, "w": 5, "x": 0, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.requests'\n  AND ts >= $__fromTime AND ts <= $__toTime"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Errors (range)",
+      "gridPos": { "h": 4, "w": 5, "x": 5, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.errors'\n  AND ts >= $__fromTime AND ts <= $__toTime"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Error share",
+      "gridPos": { "h": 4, "w": 4, "x": 10, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "decimals": 2, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 0.01 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT if(requests = 0, 0, errors / requests) AS value\nFROM (\n  SELECT\n    sumIf(JSONExtractFloat(payload, 'value'), JSONExtractString(payload, 'name') = 'connector.requests') AS requests,\n    sumIf(JSONExtractFloat(payload, 'value'), JSONExtractString(payload, 'name') = 'connector.errors') AS errors\n  FROM telemetry_events\n  WHERE type = 'telemetry.metric'\n    AND JSONExtractString(payload, 'name') IN ('connector.requests', 'connector.errors')\n    AND ts >= $__fromTime AND ts <= $__toTime\n)"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "p95 latency",
+      "gridPos": { "h": 4, "w": 5, "x": 14, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": { "unit": "ms", "decimals": 1 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT quantileExact(0.95)(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.latency_ms'\n  AND ts >= $__fromTime AND ts <= $__toTime"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Collected records",
+      "gridPos": { "h": 4, "w": 5, "x": 19, "y": 4 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT count() AS value\nFROM telemetry_events\nWHERE type = 'telemetry.event'\n  AND ts >= $__fromTime AND ts <= $__toTime"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Fleet requests and errors",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 8 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "fillOpacity": 20, "stacking": { "mode": "normal" } } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["sum"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 0,
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  JSONExtractString(payload, 'name') AS metric,\n  sum(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') IN ('connector.requests', 'connector.errors')\n  AND ts >= $__fromTime AND ts <= $__toTime\nGROUP BY time, metric\nORDER BY time"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Fleet p95 latency",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 8 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "fillOpacity": 10 } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["mean", "max"] }, "tooltip": { "mode": "single" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 0,
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  quantileExact(0.95)(JSONExtractFloat(payload, 'value')) AS value\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.latency_ms'\n  AND ts >= $__fromTime AND ts <= $__toTime\nGROUP BY time\nORDER BY time"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Collected records",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 8 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "drawStyle": "bars", "fillOpacity": 40 } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["sum"] }, "tooltip": { "mode": "single" } },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 0,
+          "rawSql": "SELECT\n  $__timeInterval(ts) AS time,\n  count() AS value\nFROM telemetry_events\nWHERE type = 'telemetry.event'\n  AND ts >= $__fromTime AND ts <= $__toTime\nGROUP BY time\nORDER BY time"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Live connectors",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "options": { "showHeader": true },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT c.name AS connector, e.id::text AS execution_id, e.created_at AS started_at\nFROM pipeline_executions e\nJOIN connectors c ON c.id = e.connector_id\nWHERE e.status = 'SUCCESS' AND e.current_stage = 'RUNNING'\nORDER BY c.name",
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Waiting approval",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "waiting_seconds" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "decimals", "value": 0 }] }
+        ]
+      },
+      "options": { "showHeader": true },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT c.name AS connector,\n       e.id::text AS execution_id,\n       EXTRACT(EPOCH FROM (NOW() - COALESCE(s.started_at, e.created_at))) AS waiting_seconds\nFROM pipeline_executions e\nJOIN connectors c ON c.id = e.connector_id\nLEFT JOIN pipeline_stages s ON s.execution_id = e.id AND s.name = 'APPROVAL'\nWHERE e.status = 'WAITING_APPROVAL'\nORDER BY waiting_seconds DESC",
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Failed executions",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "options": { "showHeader": true },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT c.name AS connector,\n       e.id::text AS execution_id,\n       e.current_stage AS stage,\n       e.created_at,\n       s.error_summary\nFROM pipeline_executions e\nJOIN connectors c ON c.id = e.connector_id\nLEFT JOIN pipeline_stages s ON s.execution_id = e.id AND s.name = e.current_stage\nWHERE e.status = 'FAILED'\nORDER BY e.created_at DESC\nLIMIT 20",
+          "editorMode": "code"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Last connector request",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "age_seconds" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "decimals", "value": 0 }] }
+        ]
+      },
+      "options": { "showHeader": true },
+      "targets": [
+        {
+          "refId": "A",
+          "format": 1,
+          "rawSql": "SELECT connector_id,\n       max(ts) AS last_request,\n       dateDiff('second', max(ts), now()) AS age_seconds\nFROM telemetry_events\nWHERE type = 'telemetry.metric'\n  AND JSONExtractString(payload, 'name') = 'connector.requests'\nGROUP BY connector_id\nORDER BY last_request ASC"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Redis",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        { "refId": "A", "expr": "redis_up", "instant": true, "legendFormat": "redis" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Redis ops/s",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "decimals": 1 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" },
+      "targets": [
+        { "refId": "A", "expr": "rate(redis_commands_processed_total[1m])", "instant": true, "legendFormat": "ops/s" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Redis memory",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" },
+      "targets": [
+        { "refId": "A", "expr": "redis_memory_used_bytes", "instant": true, "legendFormat": "memory" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Redis clients",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        { "refId": "A", "expr": "redis_connected_clients", "instant": true, "legendFormat": "clients" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Stream lag",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        { "refId": "A", "expr": "max(redis_stream_group_lag)", "instant": true, "legendFormat": "lag" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Pending messages",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [
+        { "refId": "A", "expr": "sum(redis_stream_group_messages_pending)", "instant": true, "legendFormat": "pending" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Redis command rate",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 36 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "custom": { "drawStyle": "line", "fillOpacity": 15 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["mean", "max"] }, "tooltip": { "mode": "single" } },
+      "targets": [
+        { "refId": "A", "expr": "rate(redis_commands_processed_total[1m])", "legendFormat": "commands/s" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Redis memory and clients",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 36 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [
+        { "matcher": { "id": "byName", "options": "memory" }, "properties": [{ "id": "unit", "value": "bytes" }] }
+      ] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "redis_memory_used_bytes", "legendFormat": "memory" },
+        { "refId": "B", "expr": "redis_connected_clients", "legendFormat": "clients" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Stream lag by group",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 36 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "redis_stream_group_lag", "legendFormat": "{{stream}} / {{group}}" },
+        { "refId": "B", "expr": "redis_stream_group_messages_pending", "legendFormat": "pending {{stream}} / {{group}}" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Postgres",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "pg_up", "instant": true, "legendFormat": "postgres" }]
+    },
+    {
+      "type": "stat",
+      "title": "Postgres connections",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "sum(pg_stat_database_numbackends)", "instant": true, "legendFormat": "connections" }]
+    },
+    {
+      "type": "stat",
+      "title": "Postgres commits/s",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "decimals": 1 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" },
+      "targets": [{ "refId": "A", "expr": "sum(rate(pg_stat_database_xact_commit{datname=\"platform\"}[1m]))", "instant": true, "legendFormat": "commits/s" }]
+    },
+    {
+      "type": "stat",
+      "title": "Postgres size",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "pg_database_size_bytes{datname=\"platform\"}", "instant": true, "legendFormat": "size" }]
+    },
+    {
+      "type": "stat",
+      "title": "Postgres cache hit",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 2 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "sum(pg_stat_database_blks_hit{datname=\"platform\"}) / clamp_min(sum(pg_stat_database_blks_hit{datname=\"platform\"}) + sum(pg_stat_database_blks_read{datname=\"platform\"}), 1)", "instant": true, "legendFormat": "hit" }]
+    },
+    {
+      "type": "stat",
+      "title": "Postgres deadlocks",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "sum(pg_stat_database_deadlocks{datname=\"platform\"})", "instant": true, "legendFormat": "deadlocks" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Postgres commits and rollbacks",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 48 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "custom": { "drawStyle": "line", "fillOpacity": 15 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(pg_stat_database_xact_commit{datname=\"platform\"}[1m]))", "legendFormat": "commits/s" },
+        { "refId": "B", "expr": "sum(rate(pg_stat_database_xact_rollback{datname=\"platform\"}[1m]))", "legendFormat": "rollbacks/s" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Postgres connections",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 48 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "single" } },
+      "targets": [{ "refId": "A", "expr": "pg_stat_database_numbackends{datname=\"platform\"}", "legendFormat": "platform" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Postgres size",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 48 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes", "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "single" } },
+      "targets": [{ "refId": "A", "expr": "pg_database_size_bytes{datname=\"platform\"}", "legendFormat": "platform" }]
+    },
+    {
+      "type": "stat",
+      "title": "ClickHouse",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 56 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "up{job=\"clickhouse\"}", "instant": true, "legendFormat": "clickhouse" }]
+    },
+    {
+      "type": "stat",
+      "title": "ClickHouse queries/s",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 56 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "decimals": 1 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" },
+      "targets": [{ "refId": "A", "expr": "rate(ClickHouseProfileEvents_Query[1m])", "instant": true, "legendFormat": "queries/s" }]
+    },
+    {
+      "type": "stat",
+      "title": "ClickHouse memory",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 56 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" },
+      "targets": [{ "refId": "A", "expr": "ClickHouseMetrics_MemoryTracking", "instant": true, "legendFormat": "memory" }]
+    },
+    {
+      "type": "stat",
+      "title": "ClickHouse connections",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 56 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "ClickHouseMetrics_TCPConnection + ClickHouseMetrics_HTTPConnection", "instant": true, "legendFormat": "connections" }]
+    },
+    {
+      "type": "stat",
+      "title": "ClickHouse disk free",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 56 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 5368709120 }] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "ClickHouseAsyncMetrics_DiskAvailable_default", "instant": true, "legendFormat": "free" }]
+    },
+    {
+      "type": "stat",
+      "title": "ClickHouse failed queries",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 56 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "ops", "decimals": 2, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 0.01 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "rate(ClickHouseProfileEvents_FailedQuery[1m])", "instant": true, "legendFormat": "failed/s" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "ClickHouse query rate",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 60 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "custom": { "drawStyle": "line", "fillOpacity": 15 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "rate(ClickHouseProfileEvents_Query[1m])", "legendFormat": "queries/s" },
+        { "refId": "B", "expr": "rate(ClickHouseProfileEvents_FailedQuery[1m])", "legendFormat": "failed/s" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "ClickHouse memory and merges",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 60 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [
+        { "matcher": { "id": "byName", "options": "memory" }, "properties": [{ "id": "unit", "value": "bytes" }] }
+      ] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "ClickHouseMetrics_MemoryTracking", "legendFormat": "memory" },
+        { "refId": "B", "expr": "ClickHouseMetrics_Merge", "legendFormat": "merges" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "ClickHouse inserted rows",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 60 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "custom": { "drawStyle": "line", "fillOpacity": 15 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["mean", "max"] }, "tooltip": { "mode": "single" } },
+      "targets": [{ "refId": "A", "expr": "rate(ClickHouseProfileEvents_InsertedRows[1m])", "legendFormat": "rows/s" }]
+    },
+    {
+      "type": "stat",
+      "title": "MinIO",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 68 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "up{job=\"minio\"}", "instant": true, "legendFormat": "minio" }]
+    },
+    {
+      "type": "stat",
+      "title": "MinIO requests/s",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 68 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "decimals": 2 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area" },
+      "targets": [{ "refId": "A", "expr": "sum(rate(minio_s3_requests_total[1m]))", "instant": true, "legendFormat": "requests/s" }]
+    },
+    {
+      "type": "stat",
+      "title": "MinIO errors/s",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 68 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "ops", "decimals": 2, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 0.01 }] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "sum(rate(minio_s3_requests_rejected_auth_total[1m])) + sum(rate(minio_s3_requests_rejected_header_total[1m])) + sum(rate(minio_s3_requests_rejected_invalid_total[1m])) + sum(rate(minio_s3_requests_rejected_timestamp_total[1m]))", "instant": true, "legendFormat": "errors/s" }]
+    },
+    {
+      "type": "stat",
+      "title": "MinIO used",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 68 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "minio_cluster_usage_total_bytes", "instant": true, "legendFormat": "used" }]
+    },
+    {
+      "type": "stat",
+      "title": "MinIO free",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 68 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 5368709120 }] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "minio_cluster_capacity_usable_free_bytes", "instant": true, "legendFormat": "free" }]
+    },
+    {
+      "type": "stat",
+      "title": "MinIO objects",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 68 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "none" },
+      "targets": [{ "refId": "A", "expr": "minio_cluster_usage_object_total", "instant": true, "legendFormat": "objects" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "MinIO request rate",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 72 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ops", "custom": { "drawStyle": "line", "fillOpacity": 15 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(minio_s3_requests_total[1m]))", "legendFormat": "requests/s" },
+        { "refId": "B", "expr": "sum(rate(minio_s3_requests_rejected_auth_total[1m])) + sum(rate(minio_s3_requests_rejected_header_total[1m])) + sum(rate(minio_s3_requests_rejected_invalid_total[1m])) + sum(rate(minio_s3_requests_rejected_timestamp_total[1m]))", "legendFormat": "errors/s" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "MinIO traffic",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 72 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "Bps", "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "rate(minio_s3_traffic_received_bytes[1m])", "legendFormat": "in" },
+        { "refId": "B", "expr": "rate(minio_s3_traffic_sent_bytes[1m])", "legendFormat": "out" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "MinIO used space",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 72 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes", "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "single" } },
+      "targets": [{ "refId": "A", "expr": "minio_cluster_usage_total_bytes", "legendFormat": "used" }]
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["diploma", "platform", "overview"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "browser",
+  "title": "Platform overview",
+  "uid": "diploma-platform-overview",
+  "version": 1
+}

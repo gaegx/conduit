@@ -99,7 +99,7 @@ docker compose logs platform-api --tail 200
 **Ожидание**
 
 - [ ] `RESEARCH` снова `RUNNING`, затем `SUCCESS`
-- [ ] `AI_GENERATE` / `VALIDATE` = `SUCCESS`, `AI_REVIEW` = `SKIPPED`
+- [ ] `AI_GENERATE` / `VALIDATE` / `AI_REVIEW` / `BUILD` = `SUCCESS`
 - [ ] Блок **Manifest** обновился: реальный OpenWeather-подобный YAML/JSON (URL `api.openweathermap.org`, auth apiKey, polling interval)
 - [ ] `packageKind` больше не draft (`MANIFEST`), digest не `sha256:pending-research`
 

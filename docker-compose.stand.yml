@@ -1,0 +1,13 @@
+# Stand-only override. Local compose must still start without dokploy-network.
+# On the VPS, combine with the existing stand override:
+#   docker compose -p conduit -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.stand.yml ...
+services:
+  frontend:
+    networks:
+      - default
+      - dokploy
+
+networks:
+  dokploy:
+    external: true
+    name: dokploy-network
