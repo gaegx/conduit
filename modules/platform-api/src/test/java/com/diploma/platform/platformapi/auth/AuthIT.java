@@ -21,7 +21,10 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "platform-api.redis.fact-consumer.enabled=false")
+        properties = {
+                "platform-api.redis.fact-consumer.enabled=false",
+                "app.mail.enabled=false"
+        })
 @Testcontainers
 class AuthIT {
 
@@ -51,6 +54,34 @@ class AuthIT {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().accessToken()).isNotBlank();
+    }
+
+    @Test
+    void registerDoesNotReturnToken() {
+        ResponseEntity<Map> response = rest.postForEntity(
+                "http://localhost:" + port + "/api/auth/register",
+                Map.of("username", "ivy", "email", "ivy@example.com", "password", "correct-horse", "locale", "en"),
+                Map.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getBody()).doesNotContainKey("accessToken");
+    }
+
+    @Test
+    void loginBeforeVerificationReturnsEmailUnverified() {
+        rest.postForEntity(
+                "http://localhost:" + port + "/api/auth/register",
+                Map.of("username", "ivy2", "email", "ivy2@example.com", "password", "correct-horse", "locale", "en"),
+                Map.class);
+
+        ResponseEntity<Map> response = rest.postForEntity(
+                "http://localhost:" + port + "/api/auth/login",
+                Map.of("username", "ivy2", "password", "correct-horse"),
+                Map.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).containsEntry("code", "EMAIL_UNVERIFIED");
+        assertThat(response.getBody()).doesNotContainKey("accessToken");
     }
 
     @Test

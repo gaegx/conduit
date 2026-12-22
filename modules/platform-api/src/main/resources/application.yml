@@ -1,5 +1,7 @@
 server:
   port: 8080
+  error:
+    include-message: always
 
 spring:
   datasource:
@@ -8,8 +10,37 @@ spring:
     password: platform
   flyway:
     enabled: true
+  mail:
+    host: ${APP_MAIL_HOST:localhost}
+    port: ${APP_MAIL_PORT:25}
+    properties:
+      mail.smtp.auth: false
+      mail.smtp.starttls.enable: false
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+  health:
+    mail:
+      enabled: false
+
+platform-api:
+  redis:
+    reclaim-idle-ms: 30000
 
 app:
+  public-url: ${APP_PUBLIC_URL:http://localhost:5173}
+  mail:
+    enabled: ${APP_MAIL_ENABLED:false}
+    from: ${APP_MAIL_FROM:Conduit <conduit@gaegxh.tech>}
   auth:
     admin:
       username: admin
@@ -17,6 +48,8 @@ app:
   jwt:
     issuer: platform-api
     secret: ${APP_JWT_SECRET:platform-api-dev-secret-32-bytes-minimum}
+  connector-secrets:
+    key: ${APP_CONNECTOR_SECRETS_KEY:}
   artifacts:
     type: ${APP_ARTIFACTS_TYPE:local}
     local-root: ${APP_ARTIFACTS_LOCAL_ROOT:./data/artifacts}
@@ -29,3 +62,7 @@ app:
   github:
     token: ${APP_GITHUB_TOKEN:}
     api-base-url: ${APP_GITHUB_API_BASE_URL:https://api.github.com}
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  analytics:
+    base-url: ${APP_ANALYTICS_BASE_URL:http://localhost:8082}
