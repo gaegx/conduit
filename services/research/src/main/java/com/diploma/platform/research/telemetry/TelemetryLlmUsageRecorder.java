@@ -36,6 +36,9 @@ public class TelemetryLlmUsageRecorder implements LlmUsageRecorder {
         String connectorId = scope == null ? "" : scope.connectorId();
         String executionId = scope == null ? "" : scope.executionId();
         String versionId = scope == null ? "" : scope.versionId();
+        if (executionId.isBlank()) {
+            return;
+        }
 
         try {
             factPublisher.publish(metric(

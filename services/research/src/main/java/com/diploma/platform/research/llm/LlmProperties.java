@@ -10,7 +10,7 @@ public class LlmProperties {
     private String baseUrl = "https://openrouter.ai/api/v1";
     private String apiKey = "";
     /** Legacy single model; prefer models.fast / extract / critic. */
-    private String model = "openai/gpt-4o-mini";
+    private String model = "deepseek/deepseek-v4.1-flash";
     private Models models = new Models();
     /** OpenRouter optional ranking headers. */
     private String httpReferer = "https://localhost";
@@ -74,9 +74,9 @@ public class LlmProperties {
 
     public String resolveModel(LlmRole role) {
         return switch (role) {
-            case FAST -> firstNonBlank(models.getFast(), model, "openai/gpt-4o-mini");
-            case EXTRACT -> firstNonBlank(models.getExtract(), model, "openai/gpt-4o");
-            case CRITIC -> firstNonBlank(models.getCritic(), model, "openai/gpt-4o-mini");
+            case FAST -> firstNonBlank(models.getFast(), model, "deepseek/deepseek-v4.1-flash");
+            case EXTRACT -> firstNonBlank(models.getExtract(), model, "deepseek/deepseek-v4.1-flash");
+            case CRITIC -> firstNonBlank(models.getCritic(), model, "deepseek/deepseek-v4.1-flash");
         };
     }
 
@@ -93,9 +93,9 @@ public class LlmProperties {
     }
 
     public static final class Models {
-        private String fast = "openai/gpt-4o-mini";
-        private String extract = "openai/gpt-4o";
-        private String critic = "openai/gpt-4o-mini";
+        private String fast = "deepseek/deepseek-v4.1-flash";
+        private String extract = "deepseek/deepseek-v4.1-flash";
+        private String critic = "deepseek/deepseek-v4.1-flash";
 
         public String getFast() {
             return fast;

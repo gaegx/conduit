@@ -18,11 +18,13 @@ public class DocsExtractor {
 
     private final LlmClient llmClient;
     private final ObjectMapper objectMapper;
+    private final IntentTranslator intentTranslator;
     private final String systemPrompt;
 
     public DocsExtractor(LlmClient llmClient, ObjectMapper objectMapper) {
         this.llmClient = llmClient;
         this.objectMapper = objectMapper;
+        this.intentTranslator = new IntentTranslator(llmClient);
         this.systemPrompt = loadPrompt();
     }
 
@@ -32,6 +34,7 @@ public class DocsExtractor {
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "docsText/sourceUrl requires LLM; enable app.llm.enabled or pass openapiInline");
         }
+        String translatedIntent = intentTranslator.toDocumentationLanguage(userIntent, null, docsText);
         String userMessage = """
                 userIntent:
                 %s
@@ -39,7 +42,7 @@ public class DocsExtractor {
                 documentation:
                 %s
                 """.formatted(
-                userIntent == null ? "" : userIntent,
+                translatedIntent == null ? "" : translatedIntent,
                 docsText);
         String raw = llmClient.complete(LlmRole.EXTRACT, systemPrompt, userMessage);
         String json = stripCodeFence(raw);

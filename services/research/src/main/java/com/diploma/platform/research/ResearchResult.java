@@ -1,6 +1,7 @@
 package com.diploma.platform.research;
 
 import java.util.List;
+import java.util.Map;
 
 import com.diploma.platform.research.github.ConnectorPublisher;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -15,7 +16,8 @@ public record ResearchResult(
         List<ResearchQuestion> questions,
         String errorCode,
         String errorMessage,
-        ConnectorPublisher.PublishResult publish
+        ConnectorPublisher.PublishResult publish,
+        Map<String, String> paramsHints
 ) {
     public static ResearchResult success(
             JsonNode apiModel,
@@ -23,7 +25,8 @@ public record ResearchResult(
             List<String> warnings,
             double confidence,
             List<String> selectedOperationIds,
-            ConnectorPublisher.PublishResult publish) {
+            ConnectorPublisher.PublishResult publish,
+            Map<String, String> paramsHints) {
         return new ResearchResult(
                 ResearchStatus.SUCCESS,
                 apiModel,
@@ -34,7 +37,8 @@ public record ResearchResult(
                 List.of(),
                 null,
                 null,
-                publish);
+                publish,
+                paramsHints == null ? Map.of() : Map.copyOf(paramsHints));
     }
 
     public static ResearchResult needsInput(
@@ -53,7 +57,8 @@ public record ResearchResult(
                 List.copyOf(questions),
                 null,
                 null,
-                null);
+                null,
+                Map.of());
     }
 
     public static ResearchResult failed(String code, String message, List<String> warnings) {
@@ -67,6 +72,7 @@ public record ResearchResult(
                 List.of(),
                 code,
                 message,
-                null);
+                null,
+                Map.of());
     }
 }

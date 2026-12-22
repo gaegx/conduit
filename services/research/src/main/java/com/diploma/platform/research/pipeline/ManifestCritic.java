@@ -79,8 +79,9 @@ public class ManifestCritic {
             problems.add("spec object is required");
             return;
         }
-        if (!"http".equals(text(spec, "transport"))) {
-            problems.add("spec.transport must be http for MVP study compose");
+        String transport = text(spec, "transport");
+        if (!"http".equals(transport) && !"websocket".equals(transport)) {
+            problems.add("spec.transport must be http or websocket");
         }
 
         JsonNode source = spec.get("source");
@@ -88,12 +89,21 @@ public class ManifestCritic {
             problems.add("spec.source is required");
             return;
         }
-        if (blank(text(source, "method"))) {
-            problems.add("spec.source.method is required");
-        }
         String url = text(source, "url");
-        if (blank(url) || !(url.startsWith("https://") || url.startsWith("http://"))) {
-            problems.add("spec.source.url must be absolute http(s)");
+        if ("websocket".equals(transport)) {
+            if (blank(url) || !(url.startsWith("wss://") || url.startsWith("ws://"))) {
+                problems.add("spec.source.url must be absolute ws(s)");
+            }
+            if (!source.path("subscribe").isObject()) {
+                problems.add("spec.source.subscribe object is required for websocket");
+            }
+        } else {
+            if (blank(text(source, "method"))) {
+                problems.add("spec.source.method is required");
+            }
+            if (blank(url) || !(url.startsWith("https://") || url.startsWith("http://"))) {
+                problems.add("spec.source.url must be absolute http(s)");
+            }
         }
 
         JsonNode auth = spec.get("auth");
@@ -119,13 +129,19 @@ public class ManifestCritic {
             }
         }
 
-        JsonNode polling = spec.get("polling");
-        if (polling == null || !polling.isObject()) {
-            problems.add("spec.polling is required");
+        if ("websocket".equals(transport)) {
+            if (spec.has("polling") && !spec.get("polling").isNull()) {
+                problems.add("spec.polling must be omitted for websocket");
+            }
         } else {
-            String interval = text(polling, "interval");
-            if (interval == null || !DURATION.matcher(interval).matches()) {
-                problems.add("spec.polling.interval is invalid");
+            JsonNode polling = spec.get("polling");
+            if (polling == null || !polling.isObject()) {
+                problems.add("spec.polling is required");
+            } else {
+                String interval = text(polling, "interval");
+                if (interval == null || !DURATION.matcher(interval).matches()) {
+                    problems.add("spec.polling.interval is invalid");
+                }
             }
         }
 

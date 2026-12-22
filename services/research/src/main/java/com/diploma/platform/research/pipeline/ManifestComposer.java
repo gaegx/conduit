@@ -1,6 +1,8 @@
 package com.diploma.platform.research.pipeline;
 
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -26,6 +28,10 @@ public class ManifestComposer {
             "every\\s+(\\d+)\\s*(seconds?|secs?|s)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern EVERY_MINUTES = Pattern.compile(
             "every\\s+(\\d+)\\s*(minutes?|mins?|m)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern EVERY_SECONDS_RU = Pattern.compile(
+            "(?:кажд(?:ые|ую|ый)|раз\\s+в)\\s+(\\d+)\\s*секунд", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern EVERY_MINUTES_RU = Pattern.compile(
+            "(?:кажд(?:ые|ую|ый)|раз\\s+в)\\s+(\\d+)\\s*минут", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private final ObjectMapper yamlMapper = new ObjectMapper(new YAMLFactory()
             .disable(YAMLGenerator.Feature.WRITE_DOC_START_MARKER)
@@ -40,7 +46,15 @@ public class ManifestComposer {
         Map<String, String> params = paramsHints == null ? Map.of() : paramsHints;
         Map<String, String> credentials = credentialsHints == null ? Map.of() : credentialsHints;
 
-        String baseUrl = text(apiModel.path("api"), "baseUrl");
+        String operationUrl = text(operation, "url");
+        if (operationUrl != null && (operationUrl.startsWith("wss://") || operationUrl.startsWith("ws://"))) {
+            return composeWebsocket(apiModel, operation, operationUrl, credentials);
+        }
+
+        String baseUrl = text(operation, "serverUrl");
+        if (baseUrl == null || baseUrl.isBlank()) {
+            baseUrl = text(apiModel.path("api"), "baseUrl");
+        }
         String path = text(operation, "path");
         if (baseUrl == null || path == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "baseUrl and operation.path are required");
@@ -70,11 +84,12 @@ public class ManifestComposer {
 
         ObjectNode source = spec.putObject("source");
         source.put("method", text(operation, "method"));
-        source.put("url", joinUrl(baseUrl, path));
+        source.put("url", runtimePath(joinUrl(baseUrl, path)));
 
         AuthSelection auth = selectAuth(apiModel, operation, credentials);
         ObjectNode query = source.putObject("query");
         buildQuery(query, operation, auth, params, userIntent);
+        buildBody(source, operation, params);
 
         ObjectNode authNode = spec.putObject("auth");
         authNode.put("type", auth.type());
@@ -94,7 +109,57 @@ public class ManifestComposer {
         ObjectNode map = spec.putObject("map");
         map.put("eventType", eventType(id));
         ObjectNode fields = map.putObject("fields");
-        flattenSchemaFields(fields, operation.path("responseSchema"), "$");
+        mapResponseFields(fields, operation.path("responseSchema"), query);
+
+        try {
+            return yamlMapper.writeValueAsString(root);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to serialize manifest YAML");
+        }
+    }
+
+    private String composeWebsocket(
+            JsonNode apiModel,
+            JsonNode operation,
+            String url,
+            Map<String, String> credentials) {
+        String title = text(apiModel.path("api"), "title");
+        String displayName = title == null ? text(operation, "id") : title.replace(" (hand fixture)", "").trim();
+        displayName = shortenName(displayName);
+        String id = slug(displayName == null ? text(operation, "id") : displayName);
+
+        ObjectNode root = yamlMapper.createObjectNode();
+        root.put("apiVersion", "connector.diploma/v1");
+        root.put("kind", "Connector");
+        ObjectNode metadata = root.putObject("metadata");
+        metadata.put("id", id);
+        metadata.put("name", displayName);
+        metadata.put("version", "1");
+        ObjectNode labels = metadata.putObject("labels");
+        labels.put("transport", "websocket");
+        labels.put("source", id);
+
+        ObjectNode spec = root.putObject("spec");
+        spec.put("transport", "websocket");
+        ObjectNode source = spec.putObject("source");
+        source.put("url", url);
+        source.putObject("subscribe");
+
+        AuthSelection auth = selectAuth(apiModel, operation, credentials);
+        ObjectNode authNode = spec.putObject("auth");
+        authNode.put("type", auth.type());
+        if (!"none".equals(auth.type())) {
+            authNode.put("in", auth.in());
+            authNode.put("name", auth.name());
+            authNode.put("secretRef", auth.secretRef());
+        }
+
+        ObjectNode output = spec.putObject("output");
+        output.put("topic", "connectors." + id.replace('-', '.'));
+        ObjectNode map = spec.putObject("map");
+        map.put("eventType", eventType(id));
+        ObjectNode fields = map.putObject("fields");
+        mapResponseFields(fields, operation.path("responseSchema"), null);
 
         try {
             return yamlMapper.writeValueAsString(root);
@@ -130,7 +195,7 @@ public class ManifestComposer {
                 continue;
             }
             if (params.containsKey(name)) {
-                query.put(name, "{{params." + name + "}}");
+                query.put(name, params.get(name));
                 continue;
             }
             if ("units".equals(name) && userIntent != null && userIntent.toLowerCase(Locale.ROOT).contains("metric")) {
@@ -139,6 +204,58 @@ public class ManifestComposer {
             }
             if (parameter.path("required").asBoolean(false)) {
                 query.put(name, "{{params." + name + "}}");
+            }
+        }
+    }
+
+    private void buildBody(ObjectNode source, JsonNode operation, Map<String, String> params) {
+        String method = text(operation, "method");
+        if (method == null) {
+            return;
+        }
+        String normalized = method.toUpperCase(Locale.ROOT);
+        if (!normalized.equals("POST") && !normalized.equals("PUT") && !normalized.equals("PATCH")) {
+            return;
+        }
+        ObjectNode body = null;
+        JsonNode parameters = operation.path("parameters");
+        if (parameters.isArray()) {
+            for (JsonNode parameter : parameters) {
+                if (!"body".equals(text(parameter, "in"))) {
+                    continue;
+                }
+                String name = text(parameter, "name");
+                if (name == null) {
+                    continue;
+                }
+                if (body == null) {
+                    body = source.putObject("body");
+                }
+                body.put(name, params.containsKey(name) ? params.get(name) : "{{params." + name + "}}");
+            }
+        }
+        JsonNode properties = operation.path("requestBody").path("schema").path("properties");
+        if (properties.isObject()) {
+            var fields = properties.fields();
+            while (fields.hasNext()) {
+                String name = fields.next().getKey();
+                if (name == null || name.isBlank()) {
+                    continue;
+                }
+                if (body == null) {
+                    body = source.putObject("body");
+                }
+                if (!body.has(name)) {
+                    body.put(name, params.containsKey(name) ? params.get(name) : "{{params." + name + "}}");
+                }
+            }
+        }
+        if (body != null && !body.isEmpty()) {
+            ObjectNode headers = source.has("headers") && source.get("headers").isObject()
+                    ? (ObjectNode) source.get("headers")
+                    : source.putObject("headers");
+            if (!headers.has("content-type")) {
+                headers.put("content-type", "application/json");
             }
         }
     }
@@ -171,6 +288,69 @@ public class ManifestComposer {
         return AuthSelection.none();
     }
 
+    private void mapResponseFields(ObjectNode fields, JsonNode schema, JsonNode query) {
+        List<String> sections = selectedSections(query);
+        if (sections.isEmpty()) {
+            flattenSchemaFields(fields, schema, "$");
+            return;
+        }
+        mapRootScalars(fields, schema);
+        for (String section : sections) {
+            mapSelectedSection(fields, schema, section, query.path(section).asText(""));
+        }
+    }
+
+    private static List<String> selectedSections(JsonNode query) {
+        List<String> sections = new ArrayList<>();
+        if (query == null || !query.isObject()) {
+            return sections;
+        }
+        for (String section : List.of("current", "minutely_15", "hourly", "daily")) {
+            if (!query.path(section).asText("").isBlank()) {
+                sections.add(section);
+            }
+        }
+        return sections;
+    }
+
+    private void mapRootScalars(ObjectNode fields, JsonNode schema) {
+        JsonNode properties = schema == null ? null : schema.path("properties");
+        if (properties == null || !properties.isObject()) {
+            return;
+        }
+        Iterator<Map.Entry<String, JsonNode>> it = properties.fields();
+        while (it.hasNext()) {
+            Map.Entry<String, JsonNode> entry = it.next();
+            JsonNode child = entry.getValue();
+            String childType = text(child, "type");
+            if ("object".equals(childType) || child.has("properties") || "array".equals(childType)) {
+                continue;
+            }
+            putField(fields, entry.getKey(), "$." + entry.getKey());
+        }
+    }
+
+    private void mapSelectedSection(ObjectNode fields, JsonNode schema, String section, String requested) {
+        JsonNode sectionProperties = schema == null
+                ? null
+                : schema.path("properties").path(section).path("properties");
+        for (String variable : requested.split(",")) {
+            String name = variable.trim();
+            if (name.isEmpty()) {
+                continue;
+            }
+            putField(fields, name, "$." + section + "." + name);
+        }
+        if (sectionProperties != null && sectionProperties.isObject()) {
+            if (sectionProperties.has("time")) {
+                putField(fields, "time", "$." + section + ".time");
+            }
+            if ("current".equals(section) && sectionProperties.has("interval")) {
+                putField(fields, "interval", "$.current.interval");
+            }
+        }
+    }
+
     private void flattenSchemaFields(ObjectNode fields, JsonNode schema, String jsonPath) {
         if (schema == null || schema.isMissingNode() || schema.isNull()) {
             return;
@@ -192,7 +372,7 @@ public class ManifestComposer {
                 } else if ("array".equals(childType)) {
                     JsonNode items = child.path("items");
                     if (items.has("properties") || "object".equals(text(items, "type"))) {
-                        flattenSchemaFields(fields, items, nextPath + "[0]");
+                        flattenSchemaFields(fields, items, nextPath + "[*]");
                     } else {
                         putField(fields, entry.getKey(), nextPath);
                     }
@@ -253,11 +433,23 @@ public class ManifestComposer {
         if (minutes.find()) {
             return minutes.group(1) + "m";
         }
+        Matcher minutesRu = EVERY_MINUTES_RU.matcher(userIntent);
+        if (minutesRu.find()) {
+            return minutesRu.group(1) + "m";
+        }
         Matcher seconds = EVERY_SECONDS.matcher(userIntent);
         if (seconds.find()) {
             return seconds.group(1) + "s";
         }
+        Matcher secondsRu = EVERY_SECONDS_RU.matcher(userIntent);
+        if (secondsRu.find()) {
+            return secondsRu.group(1) + "s";
+        }
         return "60s";
+    }
+
+    private static String runtimePath(String url) {
+        return url.replaceAll("\\{([A-Za-z_][A-Za-z0-9_]*)}", "{{params.$1}}");
     }
 
     private static String joinUrl(String baseUrl, String path) {

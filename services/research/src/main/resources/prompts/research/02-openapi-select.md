@@ -27,6 +27,10 @@ Return **JSON only**:
 }
 ```
 
+## Language
+
+The user intent may be in any language. The operation list is in the documentation language. Translate the intent into the documentation language before matching. Compare the translated intent with operation ids, paths, summaries, and descriptions. Do not fall back to the first operation only because the original intent uses different words.
+
 ## Selection rules
 
 1. Prefer `GET` JSON endpoints that return observable state or lists.

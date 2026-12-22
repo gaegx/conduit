@@ -13,6 +13,8 @@ import com.diploma.platform.events.EventType;
 import com.diploma.platform.events.PipelineStageName;
 import com.diploma.platform.research.ResearchOrchestrator;
 import com.diploma.platform.research.ResearchStatus;
+import com.diploma.platform.research.artifact.InMemoryResearchPackStore;
+import com.diploma.platform.research.fetch.SsrfGuardedUrlFetcher;
 import com.diploma.platform.research.gap.GapDetector;
 import com.diploma.platform.research.gap.QuestionBuilder;
 import com.diploma.platform.research.github.ConnectorPublisher;
@@ -36,10 +38,12 @@ class ResearchCommandConsumerTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final CapturingFactPublisher facts = new CapturingFactPublisher();
+    private final InMemoryResearchPackStore packStore = new InMemoryResearchPackStore();
     private final ResearchCommandConsumer consumer = new ResearchCommandConsumer(
             orchestrator(),
             facts,
-            objectMapper);
+            objectMapper,
+            packStore);
 
     @Test
     void researchStartPublishesFinishedSuccess() throws Exception {
@@ -75,6 +79,47 @@ class ResearchCommandConsumerTest {
         assertThat(facts.published.getFirst().payload().path("status").asText())
                 .isEqualTo(ResearchStatus.SUCCESS.name());
         assertThat(facts.published.getFirst().payload().path("manifestYaml").asText()).isNotBlank();
+        String resultUri = facts.published.getFirst().payload().path("resultUri").asText();
+        assertThat(resultUri).isEqualTo(
+                "s3://connectors/research/conn-1/" + command.executionId() + "/pack.json");
+        assertThat(facts.published.getFirst().payload().path("apiModelDigest").asText()).startsWith("sha256:");
+        assertThat(facts.published.getFirst().payload().path("manifestDigest").asText()).startsWith("sha256:");
+        assertThat(new String(packStore.getPack(resultUri), StandardCharsets.UTF_8)).contains("manifestYaml");
+    }
+
+    @Test
+    void missingPriorResultUriDoesNotFailRun() throws Exception {
+        String openapi = new ClassPathResource("fixtures/openweather-current.yaml")
+                .getContentAsString(StandardCharsets.UTF_8);
+
+        ObjectNode input = objectMapper.createObjectNode();
+        input.put("openapiInline", openapi);
+        input.put("userIntent", "Poll current weather for Moscow every 60 seconds");
+        input.put("priorResultUri", "s3://connectors/research/missing/pack.json");
+        ObjectNode params = input.putObject("paramsHints");
+        params.put("city", "Moscow");
+        ObjectNode creds = input.putObject("credentialsHints");
+        creds.put("secretRef", "OPENWEATHER_API_KEY");
+
+        ObjectNode payload = objectMapper.createObjectNode();
+        payload.set("input", input);
+        payload.put("round", 1);
+
+        EventEnvelope command = new EventEnvelope(
+                UUID.randomUUID().toString(),
+                EventType.RESEARCH_START,
+                "conn-1",
+                UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(),
+                PipelineStageName.RESEARCH,
+                Instant.now(),
+                payload);
+
+        consumer.onMessage(command);
+
+        assertThat(facts.published).hasSize(1);
+        assertThat(facts.published.getFirst().payload().path("status").asText())
+                .isEqualTo(ResearchStatus.SUCCESS.name());
     }
 
     @Test
@@ -104,10 +149,14 @@ class ResearchCommandConsumerTest {
                 github,
                 new ConnectorPublisher(
                         github,
-                        List.of(new ManifestPackageBuilder(objectMapper), new JavaSdkPackageBuilder())),
+                        List.of(new ManifestPackageBuilder(objectMapper), new JavaSdkPackageBuilder(objectMapper))),
                 new GapDetector(),
                 new QuestionBuilder(),
-                new AnswerApplier());
+                new AnswerApplier(),
+                new SsrfGuardedUrlFetcher(),
+                new com.diploma.platform.research.pipeline.ParameterResolver(
+                        new SsrfGuardedUrlFetcher(), new DisabledLlmClient(), objectMapper),
+                new com.diploma.platform.research.llm.IntentTranslator(new DisabledLlmClient()));
     }
 
     private static final class CapturingFactPublisher implements FactPublisher {

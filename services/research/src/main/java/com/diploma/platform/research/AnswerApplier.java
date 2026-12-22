@@ -25,6 +25,9 @@ public class AnswerApplier {
         Map<String, String> credentials = request.credentialsHints() == null
                 ? new HashMap<>()
                 : new HashMap<>(request.credentialsHints());
+        Map<String, String> params = request.paramsHints() == null
+                ? new HashMap<>()
+                : new HashMap<>(request.paramsHints());
         String baseUrlOverride = null;
         String wssUrlOverride = null;
 
@@ -53,6 +56,8 @@ public class AnswerApplier {
                 userIntent = value;
             } else if ("openapiUrl".equals(key) || key.contains("source_ambiguous")) {
                 openapiUrl = value;
+            } else if (key.startsWith("paramsHints.")) {
+                params.put(key.substring("paramsHints.".length()), value);
             }
         }
 
@@ -63,6 +68,7 @@ public class AnswerApplier {
                 userIntent,
                 openapiUrl,
                 Map.copyOf(credentials),
+                Map.copyOf(params),
                 baseUrlOverride,
                 wssUrlOverride);
     }
@@ -94,6 +100,7 @@ public class AnswerApplier {
             String userIntent,
             String openapiUrl,
             Map<String, String> credentialsHints,
+            Map<String, String> paramsHints,
             String baseUrlOverride,
             String wssUrlOverride
     ) {

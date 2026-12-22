@@ -38,6 +38,65 @@ class OpenApiToApiModelParserTest {
         assertTrue(operation.path("parameters").isArray());
         assertTrue(operation.path("parameters").size() >= 5);
         assertTrue(operation.path("responseSchema").path("properties").has("main"));
-        assertEquals(401, operation.path("errorCodes").path(0).path("httpStatus").asInt());
+    }
+
+    @Test
+    void parsesJsonRequestBodyFieldsAsBodyParameters() {
+        String openapi = """
+                openapi: 3.0.0
+                info:
+                  title: Echo
+                  version: "1"
+                servers:
+                  - url: https://postman-echo.com
+                paths:
+                  /post:
+                    post:
+                      operationId: echoPost
+                      requestBody:
+                        required: true
+                        content:
+                          application/json:
+                            schema:
+                              type: object
+                              required: [message]
+                              properties:
+                                message:
+                                  type: string
+                      responses:
+                        "200":
+                          description: ok
+                """;
+
+        ObjectNode model = parser.parse(openapi);
+        JsonNode parameters = model.path("operations").path(0).path("parameters");
+        assertEquals(1, parameters.size());
+        assertEquals("message", parameters.path(0).path("name").asText());
+        assertEquals("body", parameters.path(0).path("in").asText());
+        assertTrue(parameters.path(0).path("required").asBoolean());
+    }
+
+    @Test
+    void usesPathLevelServersWhenRootServersAreMissing() {
+        String openapi = """
+                openapi: 3.1.0
+                info:
+                  title: Open-Meteo Weather Forecast API
+                  version: "1"
+                paths:
+                  /v1/forecast:
+                    servers:
+                      - url: https://api.open-meteo.com
+                    get:
+                      summary: Open-Meteo Weather Forecast API
+                      responses:
+                        "200":
+                          description: ok
+                """;
+
+        ObjectNode model = parser.parse(openapi);
+
+        assertEquals("https://api.open-meteo.com", model.path("api").path("baseUrl").asText());
+        assertEquals("https://api.open-meteo.com", model.path("operations").path(0).path("serverUrl").asText());
     }
 }

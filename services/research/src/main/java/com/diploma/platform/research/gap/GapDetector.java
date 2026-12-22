@@ -1,9 +1,11 @@
 package com.diploma.platform.research.gap;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.diploma.platform.research.GapCode;
@@ -20,6 +22,10 @@ public class GapDetector {
             "every\\s+(\\d+)\\s*(seconds?|secs?|s)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern EVERY_MINUTES = Pattern.compile(
             "every\\s+(\\d+)\\s*(minutes?|mins?|m)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern EVERY_SECONDS_RU = Pattern.compile(
+            "(?:кажд(?:ые|ую|ый)|раз\\s+в)\\s+(\\d+)\\s*секунд", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern EVERY_MINUTES_RU = Pattern.compile(
+            "(?:кажд(?:ые|ую|ый)|раз\\s+в)\\s+(\\d+)\\s*минут", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern DURATION = Pattern.compile("^[1-9]\\d*[smh]$");
 
     public List<DetectedGap> detect(
@@ -29,6 +35,7 @@ public class GapDetector {
             String pollingIntervalHint,
             String selectedOperationId,
             Map<String, String> credentialsHints,
+            Map<String, String> paramsHints,
             List<JsonNode> selectedOps,
             boolean operationAmbiguous,
             List<String> ambiguousOperationIds) {
@@ -50,7 +57,7 @@ public class GapDetector {
                     List.of("http", "websocket")));
         }
 
-        if (!hasPolling && !hasWebsocket) {
+        if (!hasPolling && !hasWebsocket && blank(transportHint)) {
             gaps.add(new DetectedGap(GapCode.NO_CONNECTOR_CANDIDATE, "No polling/websocket connectorCandidate"));
         }
 
@@ -81,6 +88,7 @@ public class GapDetector {
         }
 
         detectAuthGap(apiModel, selectedOps, credentialsHints, gaps);
+        detectRequiredParams(apiModel, selectedOps, paramsHints, gaps);
 
         double confidence = apiModel == null ? 0.0 : apiModel.path("confidence").asDouble(0.0);
         if (gaps.isEmpty() && confidence < CONFIDENCE_THRESHOLD) {
@@ -124,6 +132,44 @@ public class GapDetector {
         }
     }
 
+    private static void detectRequiredParams(
+            JsonNode apiModel,
+            List<JsonNode> selectedOps,
+            Map<String, String> paramsHints,
+            List<DetectedGap> gaps) {
+        JsonNode op = first(selectedOps);
+        if (op == null) {
+            return;
+        }
+        Map<String, String> params = paramsHints == null ? Map.of() : paramsHints;
+        Set<String> authParamNames = new HashSet<>();
+        JsonNode schemes = apiModel == null ? null : apiModel.path("authSchemes");
+        if (schemes != null && schemes.isArray()) {
+            for (JsonNode scheme : schemes) {
+                String authName = text(scheme, "name");
+                if (authName != null) {
+                    authParamNames.add(authName);
+                }
+            }
+        }
+        JsonNode parameters = op.path("parameters");
+        if (!parameters.isArray()) {
+            return;
+        }
+        for (JsonNode parameter : parameters) {
+            String name = text(parameter, "name");
+            if (name == null || name.isBlank() || authParamNames.contains(name)) {
+                continue;
+            }
+            if (!parameter.path("required").asBoolean(false)) {
+                continue;
+            }
+            if (!notBlank(params.get(name)) && !("q".equals(name) && notBlank(params.get("city")))) {
+                gaps.add(new DetectedGap(GapCode.REQUIRED_PARAM, name));
+            }
+        }
+    }
+
     private static boolean hasExplicitInterval(String userIntent, String pollingIntervalHint) {
         if (notBlank(pollingIntervalHint) && DURATION.matcher(pollingIntervalHint.trim()).matches()) {
             return true;
@@ -131,7 +177,10 @@ public class GapDetector {
         if (userIntent == null || userIntent.isBlank()) {
             return false;
         }
-        return EVERY_SECONDS.matcher(userIntent).find() || EVERY_MINUTES.matcher(userIntent).find();
+        return EVERY_SECONDS.matcher(userIntent).find()
+                || EVERY_MINUTES.matcher(userIntent).find()
+                || EVERY_SECONDS_RU.matcher(userIntent).find()
+                || EVERY_MINUTES_RU.matcher(userIntent).find();
     }
 
     private static String resolveTransport(String transportHint, List<JsonNode> selectedOps) {

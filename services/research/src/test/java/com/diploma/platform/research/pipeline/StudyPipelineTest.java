@@ -13,6 +13,7 @@ import com.diploma.platform.research.github.ManifestPackageBuilder;
 import com.diploma.platform.research.llm.DisabledLlmClient;
 import com.diploma.platform.research.llm.DocsExtractor;
 import com.diploma.platform.research.openapi.OpenApiToApiModelParser;
+import com.diploma.platform.research.fetch.SsrfGuardedUrlFetcher;
 import com.diploma.platform.research.AnswerApplier;
 import com.diploma.platform.research.ResearchOrchestrator;
 import com.diploma.platform.research.gap.GapDetector;
@@ -43,10 +44,13 @@ class StudyPipelineTest {
                 github,
                 new ConnectorPublisher(
                         github,
-                        List.of(new ManifestPackageBuilder(jsonMapper), new JavaSdkPackageBuilder())),
+                        List.of(new ManifestPackageBuilder(jsonMapper), new JavaSdkPackageBuilder(jsonMapper))),
                 new GapDetector(),
                 new QuestionBuilder(),
-                new AnswerApplier());
+                new AnswerApplier(),
+                new SsrfGuardedUrlFetcher(),
+                new ParameterResolver(new SsrfGuardedUrlFetcher(), new DisabledLlmClient(), jsonMapper),
+                new com.diploma.platform.research.llm.IntentTranslator(new DisabledLlmClient()));
     }
 
     @Test

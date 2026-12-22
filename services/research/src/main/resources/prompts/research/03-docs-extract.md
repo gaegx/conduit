@@ -27,6 +27,10 @@ Return **JSON only** — an ApiModel object with:
 7. Never include real secret values — only names/hints.
 8. If only NL intent is present without docs, return empty `operations` or best-effort with `confidence <= 0.3` and clear warnings — do not hallucinate a commercial API.
 
+## Language
+
+`userIntent` may be in any language. Read the documentation in its own language. Translate the intent into the documentation language before matching resources, parameters, and intervals. Keep endpoint paths, parameter names, and codes exactly as documented.
+
 ## Method
 
 1. Skim for base URL and auth section.

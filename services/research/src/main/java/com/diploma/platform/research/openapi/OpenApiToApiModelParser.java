@@ -67,6 +67,9 @@ public class OpenApiToApiModelParser {
 
         String baseUrl = firstServerUrl(root);
         if (baseUrl == null || baseUrl.isBlank()) {
+            baseUrl = firstPathServerUrl(root.path("paths"));
+        }
+        if (baseUrl == null || baseUrl.isBlank()) {
             throw badRequest("OpenAPI servers[0].url is required");
         }
         api.put("baseUrl", stripTrailingSlash(baseUrl.trim()));
@@ -97,13 +100,18 @@ public class OpenApiToApiModelParser {
                 if (operation == null || !operation.isObject()) {
                     continue;
                 }
-                operations.add(parseOperation(
+                ObjectNode parsed = parseOperation(
                         root,
                         path,
                         method.toUpperCase(Locale.ROOT),
                         operation,
                         authSchemes,
-                        root.path("security")));
+                        root.path("security"));
+                String serverUrl = firstNonBlank(firstServerUrl(operation), firstServerUrl(pathItem));
+                if (serverUrl != null) {
+                    parsed.put("serverUrl", stripTrailingSlash(serverUrl.trim()));
+                }
+                operations.add(parsed);
             }
         }
 
@@ -138,6 +146,7 @@ public class OpenApiToApiModelParser {
         ArrayNode parameters = out.putArray("parameters");
         addParameters(parameters, operation.path("parameters"));
         addParameters(parameters, root.path("paths").path(path).path("parameters"));
+        addRequestBodyParameters(parameters, root, operation.path("requestBody"));
 
         ArrayNode authRefs = out.putArray("auth");
         JsonNode security = operation.has("security") ? operation.get("security") : rootSecurity;
@@ -199,6 +208,53 @@ public class OpenApiToApiModelParser {
         return out;
     }
 
+    private void addRequestBodyParameters(ArrayNode target, JsonNode root, JsonNode requestBody) {
+        if (requestBody == null || requestBody.isMissingNode() || requestBody.isNull()) {
+            return;
+        }
+        JsonNode resolvedBody = resolveRef(root, requestBody);
+        if (resolvedBody == null || !resolvedBody.isObject()) {
+            return;
+        }
+        JsonNode schema = resolvedBody.path("content").path("application/json").path("schema");
+        if (schema.isMissingNode() || schema.isNull()) {
+            return;
+        }
+        JsonNode resolvedSchema = resolveRef(root, schema);
+        if (resolvedSchema == null || !resolvedSchema.path("properties").isObject()) {
+            return;
+        }
+        boolean bodyRequired = resolvedBody.path("required").asBoolean(false);
+        JsonNode requiredFields = resolvedSchema.path("required");
+        Iterator<Map.Entry<String, JsonNode>> fields = resolvedSchema.path("properties").fields();
+        while (fields.hasNext()) {
+            Map.Entry<String, JsonNode> entry = fields.next();
+            ObjectNode parameter = target.addObject();
+            parameter.put("name", entry.getKey());
+            parameter.put("in", "body");
+            boolean required = bodyRequired && containsText(requiredFields, entry.getKey());
+            parameter.put("required", required || bodyRequired && !requiredFields.isArray());
+            parameter.putNull("description");
+            if (entry.getValue() != null && entry.getValue().isObject()) {
+                parameter.set("schema", entry.getValue().deepCopy());
+            } else {
+                parameter.putNull("schema");
+            }
+        }
+    }
+
+    private static boolean containsText(JsonNode array, String value) {
+        if (array == null || !array.isArray()) {
+            return false;
+        }
+        for (JsonNode item : array) {
+            if (value.equals(item.asText())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void addParameters(ArrayNode target, JsonNode parametersNode) {
         if (parametersNode == null || !parametersNode.isArray()) {
             return;
@@ -217,6 +273,9 @@ public class OpenApiToApiModelParser {
             p.put("in", in);
             p.put("required", parameter.path("required").asBoolean(false));
             putNullableText(p, "description", text(parameter, "description"));
+            putNullableText(p, "example", text(parameter, "example"));
+            JsonNode schema = parameter.path("schema");
+            putNullableText(p, "default", firstNonBlank(scalar(parameter, "default"), scalar(schema, "default")));
             if (parameter.has("schema") && parameter.get("schema").isObject()) {
                 p.set("schema", parameter.get("schema").deepCopy());
             } else {
@@ -368,12 +427,46 @@ public class OpenApiToApiModelParser {
         return "unknown";
     }
 
-    private static String firstServerUrl(JsonNode root) {
-        JsonNode servers = root.path("servers");
+    private static String firstServerUrl(JsonNode node) {
+        JsonNode servers = node.path("servers");
         if (!servers.isArray() || servers.isEmpty()) {
             return null;
         }
         return text(servers.get(0), "url");
+    }
+
+    private static String firstPathServerUrl(JsonNode paths) {
+        if (!paths.isObject()) {
+            return null;
+        }
+        Iterator<Map.Entry<String, JsonNode>> pathFields = paths.fields();
+        while (pathFields.hasNext()) {
+            JsonNode pathItem = pathFields.next().getValue();
+            String url = firstServerUrl(pathItem);
+            if (url != null && !url.isBlank()) {
+                return url;
+            }
+            if (pathItem == null || !pathItem.isObject()) {
+                continue;
+            }
+            for (String method : HTTP_METHODS) {
+                url = firstServerUrl(pathItem.path(method));
+                if (url != null && !url.isBlank()) {
+                    return url;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String firstNonBlank(String first, String second) {
+        if (first != null && !first.isBlank()) {
+            return first;
+        }
+        if (second != null && !second.isBlank()) {
+            return second;
+        }
+        return null;
     }
 
     private static String stripTrailingSlash(String url) {
@@ -389,6 +482,18 @@ public class OpenApiToApiModelParser {
         } else {
             node.put(field, value.trim());
         }
+    }
+
+    private static String scalar(JsonNode parent, String field) {
+        if (parent == null || !parent.isObject()) {
+            return null;
+        }
+        JsonNode node = parent.get(field);
+        if (node == null || node.isNull() || !node.isValueNode()) {
+            return null;
+        }
+        String value = node.asText();
+        return value == null || value.isBlank() ? null : value;
     }
 
     private static String text(JsonNode parent, String field) {

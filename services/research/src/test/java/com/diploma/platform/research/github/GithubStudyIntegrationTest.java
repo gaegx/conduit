@@ -13,6 +13,7 @@ import com.diploma.platform.research.pipeline.ManifestComposer;
 import com.diploma.platform.research.pipeline.ManifestCritic;
 import com.diploma.platform.research.pipeline.OperationSelector;
 import com.diploma.platform.research.pipeline.StudyService;
+import com.diploma.platform.research.fetch.SsrfGuardedUrlFetcher;
 import com.diploma.platform.research.AnswerApplier;
 import com.diploma.platform.research.ResearchOrchestrator;
 import com.diploma.platform.research.gap.GapDetector;
@@ -21,11 +22,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.web.server.ResponseStatusException;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GithubStudyIntegrationTest {
@@ -34,7 +32,7 @@ class GithubStudyIntegrationTest {
     private final InMemoryGithubClient github = new InMemoryGithubClient();
     private final ConnectorPublisher publisher = new ConnectorPublisher(
             github,
-            List.of(new ManifestPackageBuilder(jsonMapper), new JavaSdkPackageBuilder()));
+            List.of(new ManifestPackageBuilder(jsonMapper), new JavaSdkPackageBuilder(jsonMapper)));
     private final StudyService studyService = new StudyService(new ResearchOrchestrator(
             new OpenApiToApiModelParser(jsonMapper),
             new DocsExtractor(new DisabledLlmClient(), jsonMapper),
@@ -45,7 +43,11 @@ class GithubStudyIntegrationTest {
             publisher,
             new GapDetector(),
             new QuestionBuilder(),
-            new AnswerApplier()));
+            new AnswerApplier(),
+            new SsrfGuardedUrlFetcher(),
+            new com.diploma.platform.research.pipeline.ParameterResolver(
+                    new SsrfGuardedUrlFetcher(), new DisabledLlmClient(), jsonMapper),
+            new com.diploma.platform.research.llm.IntentTranslator(new DisabledLlmClient())));
 
     @Test
     void readsOpenApiFromGithubAndPublishesManifestPackage() throws Exception {
@@ -75,13 +77,16 @@ class GithubStudyIntegrationTest {
     }
 
     @Test
-    void javaSdkPackageKindIsReserved() {
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () ->
-                publisher.publish(
-                        new GithubPublish("acme", "connectors", "main", "connectors", ConnectorPackageKind.JAVA_SDK),
-                        "demo",
-                        jsonMapper.createObjectNode(),
-                        "apiVersion: connector.diploma/v1\n"));
-        assertEquals(501, ex.getStatusCode().value());
+    void javaSdkPackageKindPublishesSourcesAndDigest() {
+        var result = publisher.publish(
+                new GithubPublish("acme", "connectors", "main", "connectors", ConnectorPackageKind.JAVA_SDK),
+                "demo",
+                jsonMapper.createObjectNode(),
+                "apiVersion: connector.diploma/v1\n");
+        assertEquals(ConnectorPackageKind.JAVA_SDK, result.packageKind());
+        assertTrue(result.paths().contains("connectors/demo/pom.xml"));
+        assertTrue(result.paths().contains("connectors/demo/package.sha256"));
+        assertNotNull(github.get("acme", "connectors", "connectors/demo/src/main/java/com/diploma/generated/DemoConnector.java", "main"));
+        assertTrue(github.get("acme", "connectors", "connectors/demo/package.sha256", "main").startsWith("sha256:"));
     }
 }

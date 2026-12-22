@@ -27,6 +27,11 @@ public class QuestionBuilder {
             case BASE_URL_MISSING -> text(id, gap, "Укажите base URL API (https://…)", "api.baseUrl");
             case WSS_URL_MISSING -> text(id, gap, "Укажите WebSocket URL (wss://…)", "wssUrl");
             case AUTH_SECRET_REF -> text(id, gap, "Укажите имя секрета (secretRef) для auth", "credentialsHints.secretRef");
+            case REQUIRED_PARAM -> text(
+                    id,
+                    gap,
+                    "Укажите значение обязательного параметра " + gap.detail(),
+                    "paramsHints." + gap.detail());
             case POLLING_INTERVAL -> text(
                     id,
                     gap,

@@ -1,0 +1,45 @@
+openapi: 3.0.3
+info:
+  title: Open-Meteo Forecast
+  version: "1"
+servers:
+  - url: https://api.open-meteo.com
+paths:
+  /v1/forecast:
+    get:
+      operationId: getForecast
+      summary: Current weather forecast
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+        - name: current
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [temperature_2m, relative_humidity_2m]
+      responses:
+        "200":
+          description: Forecast
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  latitude:
+                    type: number
+                  current:
+                    type: object
+                    properties:
+                      temperature_2m:
+                        type: number

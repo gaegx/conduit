@@ -9,6 +9,9 @@ import com.diploma.platform.events.EventEnvelopeJson;
 
 import jakarta.annotation.PostConstruct;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
@@ -27,18 +30,35 @@ class RedisCommandStreamConsumer {
 
     static final String GROUP = "research";
 
+    private static final Logger log = LoggerFactory.getLogger(RedisCommandStreamConsumer.class);
+
     private final StringRedisTemplate redisTemplate;
     private final ResearchCommandConsumer researchCommandConsumer;
     private final String consumerName;
+    private final Duration reclaimMinIdle;
     private volatile boolean groupReady;
 
     RedisCommandStreamConsumer(
             StringRedisTemplate redisTemplate,
             ResearchCommandConsumer researchCommandConsumer,
-            @Value("${app.research.redis.consumer-name:${spring.application.name:research}}") String consumerName) {
+            String consumerName) {
+        this(
+                redisTemplate,
+                researchCommandConsumer,
+                consumerName,
+                RedisStreamPendingReclaim.DEFAULT_MIN_IDLE.toMillis());
+    }
+
+    @Autowired
+    RedisCommandStreamConsumer(
+            StringRedisTemplate redisTemplate,
+            ResearchCommandConsumer researchCommandConsumer,
+            @Value("${app.research.redis.consumer-name:${spring.application.name:research}}") String consumerName,
+            @Value("${app.research.redis.reclaim-idle-ms:30000}") long reclaimIdleMs) {
         this.redisTemplate = redisTemplate;
         this.researchCommandConsumer = researchCommandConsumer;
         this.consumerName = consumerName;
+        this.reclaimMinIdle = Duration.ofMillis(Math.max(1L, reclaimIdleMs));
     }
 
     @PostConstruct
@@ -55,8 +75,11 @@ class RedisCommandStreamConsumer {
             return;
         }
 
+        List<MapRecord<String, Object, Object>> reclaimed;
         List<MapRecord<String, Object, Object>> records;
         try {
+            reclaimed = RedisStreamPendingReclaim.claimIdle(
+                    redisTemplate, StreamNames.PLATFORM_COMMANDS, GROUP, consumerName, reclaimMinIdle);
             records = redisTemplate.opsForStream().read(
                     Consumer.from(GROUP, consumerName),
                     StreamReadOptions.empty().count(10).block(Duration.ofMillis(100)),
@@ -69,10 +92,14 @@ class RedisCommandStreamConsumer {
             throw e;
         }
 
+        handleAll(reclaimed);
+        handleAll(records);
+    }
+
+    private void handleAll(List<MapRecord<String, Object, Object>> records) {
         if (records == null || records.isEmpty()) {
             return;
         }
-
         for (MapRecord<String, Object, Object> record : records) {
             handle(record);
         }
@@ -106,12 +133,28 @@ class RedisCommandStreamConsumer {
     }
 
     private void handle(MapRecord<String, Object, Object> record) {
-        Map<Object, Object> body = record.getValue();
-        Object payload = body.get("payload");
-        if (payload instanceof String json) {
-            EventEnvelope envelope = EventEnvelopeJson.fromJson(json);
-            researchCommandConsumer.onMessage(envelope);
+        try {
+            process(record);
+            redisTemplate.opsForStream().acknowledge(StreamNames.PLATFORM_COMMANDS, GROUP, record.getId());
+        } catch (RuntimeException e) {
+            log.error("Research command handler failed for record {}; leaving pending", record.getId(), e);
         }
-        redisTemplate.opsForStream().acknowledge(StreamNames.PLATFORM_COMMANDS, GROUP, record.getId());
+    }
+
+    private void process(MapRecord<String, Object, Object> record) {
+        Map<Object, Object> body = record.getValue();
+        Object payload = body == null ? null : body.get("payload");
+        if (!(payload instanceof String json) || json.isBlank()) {
+            log.warn("Poison research command record {} missing payload; acknowledging", record.getId());
+            return;
+        }
+        EventEnvelope envelope;
+        try {
+            envelope = EventEnvelopeJson.fromJson(json);
+        } catch (RuntimeException e) {
+            log.warn("Poison research command record {} unparseable; acknowledging", record.getId(), e);
+            return;
+        }
+        researchCommandConsumer.onMessage(envelope);
     }
 }
