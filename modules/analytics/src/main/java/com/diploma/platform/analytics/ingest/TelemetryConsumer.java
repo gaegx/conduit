@@ -1,14 +1,19 @@
 package com.diploma.platform.analytics.ingest;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 import com.diploma.platform.analytics.ch.TelemetryEventRepository;
 import com.diploma.platform.events.EventEnvelope;
 import com.diploma.platform.events.EventEnvelopeJson;
+import com.diploma.platform.events.EventType;
 
 import jakarta.annotation.PostConstruct;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -26,19 +31,30 @@ public class TelemetryConsumer {
 
     static final String GROUP = "analytics";
 
+    private static final Logger log = LoggerFactory.getLogger(TelemetryConsumer.class);
+
     private final StringRedisTemplate redisTemplate;
     private final TelemetryEventRepository repository;
     private final String consumerName;
+    private final Duration reclaimMinIdle;
     private volatile boolean factsGroupReady;
     private volatile boolean telemetryGroupReady;
 
     public TelemetryConsumer(
+            StringRedisTemplate redisTemplate, TelemetryEventRepository repository, String consumerName) {
+        this(redisTemplate, repository, consumerName, RedisStreamPendingReclaim.DEFAULT_MIN_IDLE.toMillis());
+    }
+
+    @Autowired
+    public TelemetryConsumer(
             StringRedisTemplate redisTemplate,
             TelemetryEventRepository repository,
-            @Value("${analytics.redis.consumer-name:${spring.application.name:analytics}}") String consumerName) {
+            @Value("${analytics.redis.consumer-name:${spring.application.name:analytics}}") String consumerName,
+            @Value("${analytics.redis.reclaim-idle-ms:30000}") long reclaimIdleMs) {
         this.redisTemplate = redisTemplate;
         this.repository = repository;
         this.consumerName = consumerName;
+        this.reclaimMinIdle = Duration.ofMillis(Math.max(1L, reclaimIdleMs));
     }
 
     @PostConstruct
@@ -61,8 +77,11 @@ public class TelemetryConsumer {
             return false;
         }
 
+        List<MapRecord<String, Object, Object>> reclaimed;
         List<MapRecord<String, Object, Object>> records;
         try {
+            reclaimed = RedisStreamPendingReclaim.claimIdle(
+                    redisTemplate, stream, GROUP, consumerName, reclaimMinIdle);
             records = redisTemplate.opsForStream().read(
                     Consumer.from(GROUP, consumerName),
                     StreamReadOptions.empty().count(10),
@@ -76,14 +95,18 @@ public class TelemetryConsumer {
             throw e;
         }
 
-        if (records == null || records.isEmpty()) {
-            return true;
-        }
-
-        for (MapRecord<String, Object, Object> record : records) {
-            handle(record);
-        }
+        handleAll(stream, reclaimed);
+        handleAll(stream, records);
         return true;
+    }
+
+    private void handleAll(String stream, List<MapRecord<String, Object, Object>> records) {
+        if (records == null || records.isEmpty()) {
+            return;
+        }
+        for (MapRecord<String, Object, Object> record : records) {
+            handle(stream, record);
+        }
     }
 
     private boolean tryEnsureConsumerGroup(String stream) {
@@ -115,13 +138,35 @@ public class TelemetryConsumer {
         return false;
     }
 
-    private void handle(MapRecord<String, Object, Object> record) {
-        Map<Object, Object> body = record.getValue();
-        Object payload = body.get("payload");
-        if (payload instanceof String json) {
-            EventEnvelope envelope = EventEnvelopeJson.fromJson(json);
-            repository.insert(envelope, envelope.payload().toString());
+    private void handle(String stream, MapRecord<String, Object, Object> record) {
+        try {
+            process(stream, record);
+            redisTemplate.opsForStream().acknowledge(record.getStream(), GROUP, record.getId());
+        } catch (RuntimeException e) {
+            log.error("Telemetry handler failed for record {}; leaving pending", record.getId(), e);
         }
-        redisTemplate.opsForStream().acknowledge(record.getStream(), GROUP, record.getId());
+    }
+
+    private void process(String stream, MapRecord<String, Object, Object> record) {
+        Map<Object, Object> body = record.getValue();
+        Object payload = body == null ? null : body.get("payload");
+        if (!(payload instanceof String json) || json.isBlank()) {
+            log.warn("Poison telemetry record {} missing payload; acknowledging", record.getId());
+            return;
+        }
+        EventEnvelope envelope;
+        try {
+            envelope = EventEnvelopeJson.fromJson(json);
+        } catch (RuntimeException e) {
+            log.warn("Poison telemetry record {} unparseable; acknowledging", record.getId(), e);
+            return;
+        }
+        // Telemetry is mirrored onto platform.facts for live SSE. Store it once, from platform.telemetry.
+        if (StreamNames.PLATFORM_FACTS.equals(stream)
+                && (envelope.type() == EventType.TELEMETRY_EVENT
+                || envelope.type() == EventType.TELEMETRY_METRIC)) {
+            return;
+        }
+        repository.insert(envelope, envelope.payload().toString());
     }
 }

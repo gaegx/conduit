@@ -1,6 +1,7 @@
 package com.diploma.platform.connector;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -21,7 +22,20 @@ public record ConnectorEvent(
         Objects.requireNonNull(eventType, "eventType");
         Objects.requireNonNull(occurredAt, "occurredAt");
         Objects.requireNonNull(topic, "topic");
-        payload = payload == null ? Map.of() : Map.copyOf(payload);
+        payload = copyPresent(payload);
         metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
+    }
+
+    private static Map<String, Object> copyPresent(Map<String, Object> payload) {
+        if (payload == null || payload.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> present = new LinkedHashMap<>();
+        payload.forEach((key, value) -> {
+            if (key != null && value != null) {
+                present.put(key, value);
+            }
+        });
+        return Map.copyOf(present);
     }
 }

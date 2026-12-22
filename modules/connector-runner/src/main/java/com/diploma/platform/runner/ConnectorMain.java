@@ -2,6 +2,7 @@ package com.diploma.platform.runner;
 
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -9,15 +10,20 @@ import java.util.concurrent.CountDownLatch;
 import com.diploma.platform.connector.ConnectorContext;
 import com.diploma.platform.connector.ConnectorMode;
 import com.diploma.platform.connector.ConnectorStatus;
+import com.diploma.platform.connector.DataConnector;
 import com.diploma.platform.connector.EventEmitter;
 import com.diploma.platform.connector.MetricEmitter;
+import com.diploma.platform.connector.RunMetrics;
 import com.diploma.platform.connector.SecretsProvider;
 import com.diploma.platform.connector.http.ManifestHttpConnector;
+import com.diploma.platform.connector.http.PollMetricsSnapshot;
+import com.diploma.platform.connector.webhook.ManifestWebhookConnector;
+import com.diploma.platform.connector.websocket.ManifestWebsocketConnector;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Container entrypoint: load Manifest v1 from env and run {@link ManifestHttpConnector}.
+ * Container entrypoint: load Manifest v1 from env and run the transport connector.
  */
 public final class ConnectorMain {
 
@@ -63,20 +69,61 @@ public final class ConnectorMain {
                 events,
                 metrics);
 
-        ManifestHttpConnector connector = new ManifestHttpConnector();
+        DataConnector connector = createConnector(manifest);
         Runtime.getRuntime().addShutdownHook(new Thread(connector::stop, "connector-shutdown"));
         connector.start(context);
 
         if (mode == ConnectorMode.SANDBOX) {
             Thread.sleep(sandboxDuration.toMillis());
-            connector.stop();
             ConnectorStatus status = connector.status();
+            connector.stop();
+            PollMetricsSnapshot pollMetrics = metricsOf(connector);
             logJson(mapper, Map.of("type", "status", "status", status.name()));
-            System.exit(status == ConnectorStatus.FAILED ? 1 : 0);
+            System.out.println(sandboxSummaryJson(mapper, pollMetrics));
+            System.exit(sandboxExitCode(status, pollMetrics));
             return;
         }
 
         new CountDownLatch(1).await();
+    }
+
+    static DataConnector createConnector(JsonNode manifest) {
+        String transport = manifest.path("spec").path("transport").asText("http").trim().toLowerCase();
+        return switch (transport) {
+            case "websocket" -> new ManifestWebsocketConnector();
+            case "webhook" -> new ManifestWebhookConnector();
+            case "http", "" -> new ManifestHttpConnector();
+            default -> throw new IllegalArgumentException("Unsupported transport: " + transport);
+        };
+    }
+
+    static PollMetricsSnapshot metricsOf(DataConnector connector) {
+        if (connector instanceof RunMetrics metrics) {
+            return metrics.pollMetrics();
+        }
+        return PollMetricsSnapshot.empty();
+    }
+
+    static String sandboxSummaryJson(ObjectMapper mapper, PollMetricsSnapshot metrics) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("type", "summary");
+        summary.put("requests", metrics.requests());
+        summary.put("successes", metrics.successes());
+        summary.put("errors", metrics.errors());
+        summary.put("successRatio", metrics.successRatio());
+        summary.put("errorRate", metrics.errorRate());
+        try {
+            return mapper.writeValueAsString(summary);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to serialize sandbox summary", ex);
+        }
+    }
+
+    static int sandboxExitCode(ConnectorStatus status, PollMetricsSnapshot metrics) {
+        if (status == ConnectorStatus.FAILED || metrics.requests() == 0 || metrics.successes() == 0) {
+            return 1;
+        }
+        return 0;
     }
 
     static Optional<String> resolveSecret(Map<String, String> env, String ref) {
