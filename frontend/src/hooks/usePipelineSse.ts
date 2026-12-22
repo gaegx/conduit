@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 
 import { API_BASE_URL, type PipelineStage, type ResearchResult } from '../api/client'
+import { resolveServiceUrl } from '../api/serviceUrl'
 
 type PipelineSseHandlers = {
   executionId?: string
@@ -14,7 +15,7 @@ type PipelineSseHandlers = {
 }
 
 export function buildPipelineSseUrl(executionId: string, token: string): string {
-  const url = new URL(`/api/executions/${executionId}/stream`, API_BASE_URL)
+  const url = resolveServiceUrl(`/api/executions/${executionId}/stream`, API_BASE_URL)
   url.searchParams.set('token', token)
   return url.toString()
 }
