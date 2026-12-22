@@ -6,6 +6,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,6 +17,8 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class PipelineExecutionRepository {
+
+    private static final Pattern PARAM_PLACEHOLDER = Pattern.compile("\\{\\{params\\.([A-Za-z0-9_]+)\\}\\}");
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -83,6 +87,21 @@ public class PipelineExecutionRepository {
                 versionId);
     }
 
+    public void mergeParamsHints(UUID versionId, JsonNode paramsHints) {
+        jdbcTemplate.update(
+                """
+                        UPDATE connector_versions
+                        SET research_input_json = jsonb_set(
+                            COALESCE(research_input_json, '{}'::jsonb),
+                            '{paramsHints}',
+                            COALESCE(research_input_json->'paramsHints', '{}'::jsonb) || ?::jsonb,
+                            true)
+                        WHERE id = ?
+                        """,
+                paramsHints.toString(),
+                versionId);
+    }
+
     public void mergeResearchInput(UUID versionId, JsonNode researchInput) {
         jdbcTemplate.update(
                 """
@@ -117,7 +136,28 @@ public class PipelineExecutionRepository {
                 UUID.randomUUID(), executionId, name, status.name(), startedAt, finishedAt);
     }
 
-    Optional<PipelineExecutionRow> findLatestByConnectorId(UUID connectorId) {
+    public Optional<JsonNode> latestWaitingResearch(UUID connectorId) {
+        Optional<PipelineExecutionRow> execution = findLatestByConnectorId(connectorId);
+        if (execution.isEmpty() || !"WAITING_INPUT".equals(execution.get().status())) {
+            return Optional.empty();
+        }
+        return findStageResult(execution.get().id(), "RESEARCH");
+    }
+
+    public Optional<String> latestFailureSummary(UUID connectorId) {
+        Optional<PipelineExecutionRow> execution = findLatestByConnectorId(connectorId);
+        if (execution.isEmpty() || !"FAILED".equals(execution.get().status())) {
+            return Optional.empty();
+        }
+        for (PipelineStageRow stage : findStages(execution.get().id())) {
+            if (stage.errorSummary() != null && !stage.errorSummary().isBlank()) {
+                return Optional.of(stage.errorSummary());
+            }
+        }
+        return Optional.of("FAILED");
+    }
+
+    public Optional<PipelineExecutionRow> findLatestByConnectorId(UUID connectorId) {
         List<PipelineExecutionRow> rows = jdbcTemplate.query(
                 """
                         SELECT id, connector_id, version_id, status, current_stage, created_at, finished_at
@@ -135,7 +175,7 @@ public class PipelineExecutionRepository {
         return jdbcTemplate.query(
                 """
                         SELECT id, execution_id, name, status, started_at, finished_at,
-                               result_json::text AS result_json
+                               result_json::text AS result_json, error_summary
                         FROM pipeline_stages
                         WHERE execution_id = ?
                         ORDER BY CASE name
@@ -193,15 +233,22 @@ public class PipelineExecutionRepository {
 
     public void updateStageStatus(UUID executionId, String name, StageStatus status, OffsetDateTime startedAt,
             OffsetDateTime finishedAt) {
+        // PostgreSQL UPDATE SET expressions see the original row, so duration uses bound timestamps
+        // rather than the finished_at/started_at columns being assigned in this statement.
         jdbcTemplate.update(
                 """
                         UPDATE pipeline_stages
                         SET status = ?,
                             started_at = COALESCE(started_at, ?),
-                            finished_at = ?
+                            finished_at = ?,
+                            duration_ms = CASE
+                                WHEN ?::timestamptz IS NOT NULL AND COALESCE(started_at, ?::timestamptz) IS NOT NULL
+                                THEN (EXTRACT(EPOCH FROM (?::timestamptz - COALESCE(started_at, ?::timestamptz))) * 1000)::bigint
+                                ELSE duration_ms
+                            END
                         WHERE execution_id = ? AND name = ?
                         """,
-                status.name(), startedAt, finishedAt, executionId, name);
+                status.name(), startedAt, finishedAt, finishedAt, startedAt, finishedAt, startedAt, executionId, name);
     }
 
     void updateStagePayload(UUID executionId, String name, JsonNode result, String logRef) {
@@ -215,6 +262,31 @@ public class PipelineExecutionRepository {
                 result == null ? null : result.toString(), logRef, executionId, name);
     }
 
+    void resetStagesAfterResearch(UUID executionId) {
+        jdbcTemplate.update(
+                """
+                        UPDATE pipeline_stages
+                        SET status = 'PENDING',
+                            started_at = NULL,
+                            finished_at = NULL,
+                            duration_ms = NULL,
+                            error_summary = NULL,
+                            result_json = NULL,
+                            log_ref = NULL
+                        WHERE execution_id = ? AND name <> 'RESEARCH'
+                        """,
+                executionId);
+        jdbcTemplate.update(
+                """
+                        UPDATE pipeline_stages
+                        SET error_summary = NULL,
+                            result_json = NULL,
+                            finished_at = NULL
+                        WHERE execution_id = ? AND name = 'RESEARCH'
+                        """,
+                executionId);
+    }
+
     void updateStageFailure(UUID executionId, String name, String errorSummary, OffsetDateTime finishedAt) {
         jdbcTemplate.update(
                 """
@@ -222,10 +294,24 @@ public class PipelineExecutionRepository {
                         SET status = ?,
                             started_at = COALESCE(started_at, ?),
                             finished_at = ?,
+                            duration_ms = CASE
+                                WHEN ?::timestamptz IS NOT NULL AND COALESCE(started_at, ?::timestamptz) IS NOT NULL
+                                THEN (EXTRACT(EPOCH FROM (?::timestamptz - COALESCE(started_at, ?::timestamptz))) * 1000)::bigint
+                                ELSE duration_ms
+                            END,
                             error_summary = ?
                         WHERE execution_id = ? AND name = ?
                         """,
-                StageStatus.FAILED.name(), finishedAt, finishedAt, errorSummary, executionId, name);
+                StageStatus.FAILED.name(),
+                finishedAt,
+                finishedAt,
+                finishedAt,
+                finishedAt,
+                finishedAt,
+                finishedAt,
+                errorSummary,
+                executionId,
+                name);
     }
 
     public void activateDeployment(UUID connectorId, UUID versionId) {
@@ -294,7 +380,8 @@ public class PipelineExecutionRepository {
                 rs.getString("status"),
                 rs.getObject("started_at", OffsetDateTime.class),
                 rs.getObject("finished_at", OffsetDateTime.class),
-                result);
+                result,
+                rs.getString("error_summary"));
     }
 
     private ConnectorVersionRef mapConnectorVersion(ResultSet rs, int rowNum) throws SQLException {
@@ -336,7 +423,63 @@ public class PipelineExecutionRepository {
             if (researchInput == null || researchInput.isNull() || researchInput.isMissingNode()) {
                 return false;
             }
-            return !"SUCCESS".equalsIgnoreCase(researchStatus);
+            if (researchInput.path("manualEdit").asBoolean(false)) {
+                return false;
+            }
+            if (!"SUCCESS".equalsIgnoreCase(researchStatus)) {
+                return true;
+            }
+            return hasUnresolvedParams(manifest, researchInput.path("paramsHints"))
+                    || mapsUnrequestedSection(manifest);
+        }
+
+        private static boolean mapsUnrequestedSection(JsonNode manifest) {
+            if (manifest == null || manifest.isNull() || manifest.isMissingNode()) {
+                return false;
+            }
+            JsonNode query = manifest.path("spec").path("source").path("query");
+            JsonNode fields = manifest.path("spec").path("map").path("fields");
+            if (!query.isObject() || !fields.isObject()) {
+                return false;
+            }
+            boolean current = !query.path("current").asText("").isBlank();
+            boolean hourly = !query.path("hourly").asText("").isBlank();
+            boolean daily = !query.path("daily").asText("").isBlank();
+            boolean minutely = !query.path("minutely_15").asText("").isBlank();
+            if (!current && !hourly && !daily && !minutely) {
+                return false;
+            }
+            var entries = fields.fields();
+            while (entries.hasNext()) {
+                String path = entries.next().getValue().asText("");
+                if (path.startsWith("$.hourly.") && !hourly) {
+                    return true;
+                }
+                if (path.startsWith("$.daily.") && !daily) {
+                    return true;
+                }
+                if (path.startsWith("$.minutely_15.") && !minutely) {
+                    return true;
+                }
+                if (path.startsWith("$.current.") && !current) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean hasUnresolvedParams(JsonNode manifest, JsonNode params) {
+            if (manifest == null || manifest.isNull() || manifest.isMissingNode()) {
+                return false;
+            }
+            Matcher matcher = PARAM_PLACEHOLDER.matcher(manifest.toString());
+            while (matcher.find()) {
+                String name = matcher.group(1);
+                if (params == null || !params.isObject() || params.path(name).asText("").isBlank()) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -351,6 +494,7 @@ public class PipelineExecutionRepository {
             String status,
             OffsetDateTime startedAt,
             OffsetDateTime finishedAt,
-            JsonNode result) {
+            JsonNode result,
+            String errorSummary) {
     }
 }

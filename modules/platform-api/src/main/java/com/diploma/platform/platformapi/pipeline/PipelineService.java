@@ -19,19 +19,24 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class PipelineService {
 
+    private static final Logger log = LoggerFactory.getLogger(PipelineService.class);
+
     private static final String EXECUTION_RUNNING = "RUNNING";
     private static final String EXECUTION_FAILED = "FAILED";
     private static final String EXECUTION_WAITING_APPROVAL = "WAITING_APPROVAL";
     private static final String EXECUTION_WAITING_INPUT = "WAITING_INPUT";
-
     private static final List<String> STAGES = List.of(
             "RESEARCH",
             "AI_GENERATE",
@@ -52,6 +57,9 @@ public class PipelineService {
     private final PipelineSseHub sseHub;
     private final ObjectMapper objectMapper;
     private final ConnectorService connectorService;
+    private final PipelineStageRunner stageRunner;
+    private final ApprovalMailService approvalMailService;
+    private final com.diploma.platform.platformapi.connector.ConnectorChatService chatService;
 
     PipelineService(
             PipelineExecutionRepository repository,
@@ -59,22 +67,29 @@ public class PipelineService {
             DeployService deployService,
             PipelineSseHub sseHub,
             ObjectMapper objectMapper,
-            ConnectorService connectorService) {
+            ConnectorService connectorService,
+            PipelineStageRunner stageRunner,
+            ApprovalMailService approvalMailService,
+            com.diploma.platform.platformapi.connector.ConnectorChatService chatService) {
         this.repository = repository;
         this.commandPublisher = commandPublisher;
         this.deployService = deployService;
         this.sseHub = sseHub;
         this.objectMapper = objectMapper;
         this.connectorService = connectorService;
+        this.stageRunner = stageRunner;
+        this.approvalMailService = approvalMailService;
+        this.chatService = chatService;
     }
 
     @Transactional
-    StartPipelineResponse createExecution(UUID connectorId) {
+    public StartPipelineResponse createExecution(UUID connectorId) {
+        chatService.requireResolved(connectorId);
         ConnectorVersionRef version = repository.findLatestVersion(connectorId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector not found"));
 
         boolean needsResearch = version.needsResearch();
-        String initialStage = needsResearch ? "RESEARCH" : "BUILD";
+        String initialStage = needsResearch ? "RESEARCH" : "AI_GENERATE";
         PipelineExecutionRow execution = repository.createExecution(
                 connectorId,
                 version.versionId(),
@@ -94,8 +109,7 @@ public class PipelineService {
             updateStage(execution.id(), "RESEARCH", StageStatus.RUNNING, now);
             commandPublisher.publish(researchStartEnvelope(connectorId, version, execution, 0));
         } else {
-            // YAML / pre-researched path: RESEARCH already SUCCESS
-            commandPublisher.publish(sandboxStartEnvelope(connectorId, version, execution));
+            runPreSandboxAndStart(execution, version);
         }
 
         return new StartPipelineResponse(execution.id());
@@ -141,6 +155,9 @@ public class PipelineService {
         for (Map.Entry<String, String> entry : request.answers().entrySet()) {
             ObjectNode answer = answersNode.putObject(entry.getKey());
             answer.put("value", entry.getValue());
+            if (entry.getKey().startsWith("paramsHints.") && entry.getValue() != null && !entry.getValue().isBlank()) {
+                input.with("paramsHints").put(entry.getKey().substring("paramsHints.".length()), entry.getValue().trim());
+            }
         }
         int round = input.path("round").asInt(0) + 1;
         input.put("round", round);
@@ -157,33 +174,108 @@ public class PipelineService {
     }
 
     @Transactional
+    public void retractResearchAnswer(UUID connectorId, String field) {
+        if (field == null || field.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Answer field is required");
+        }
+        PipelineExecutionRow execution = repository.findLatestByConnectorId(connectorId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Answer can no longer be undone"));
+        if (!canRewindResearch(execution)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Answer can no longer be undone");
+        }
+
+        ConnectorVersionRef version = repository.findVersion(execution.versionId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector version not found"));
+        ObjectNode input = version.researchInput() == null || version.researchInput().isNull()
+                ? objectMapper.createObjectNode()
+                : version.researchInput().deepCopy();
+        if (input.path("answers").isObject()) {
+            ((ObjectNode) input.get("answers")).remove(field);
+        }
+        if (field.startsWith("paramsHints.") && input.path("paramsHints").isObject()) {
+            ((ObjectNode) input.get("paramsHints")).remove(field.substring("paramsHints.".length()));
+        }
+        int round = input.path("round").asInt(0) + 1;
+        input.put("round", round);
+
+        repository.mergeResearchInput(version.versionId(), input);
+        repository.resetStagesAfterResearch(execution.id());
+        OffsetDateTime now = OffsetDateTime.now();
+        updateStage(execution.id(), "RESEARCH", StageStatus.RUNNING, now);
+        repository.updateExecution(execution.id(), EXECUTION_RUNNING, "RESEARCH", null);
+        sseHub.emit(execution.id(), "execution.updated", new PipelineExecutionEvent(execution.id(), EXECUTION_RUNNING));
+
+        ConnectorVersionRef refreshed = repository.findVersion(execution.versionId()).orElse(version);
+        commandPublisher.publish(researchStartEnvelope(connectorId, refreshed, execution, round));
+    }
+
+    public boolean canRewindResearch(UUID connectorId) {
+        return repository.findLatestByConnectorId(connectorId).map(this::canRewindResearch).orElse(false);
+    }
+
+    @Transactional
+    public void failWaitingApproval(UUID connectorId, String reason) {
+        PipelineExecutionRow execution = repository.findLatestByConnectorId(connectorId).orElse(null);
+        if (execution == null || !EXECUTION_WAITING_APPROVAL.equals(execution.status())) {
+            return;
+        }
+        OffsetDateTime now = OffsetDateTime.now();
+        repository.updateStageFailure(execution.id(), "APPROVAL", reason, now);
+        repository.updateExecution(execution.id(), EXECUTION_FAILED, "APPROVAL", now);
+        sseHub.emit(execution.id(), "stage.updated", new PipelineStageResponse("APPROVAL", StageStatus.FAILED.name(), reason));
+        sseHub.emit(execution.id(), "execution.finished", new PipelineExecutionEvent(execution.id(), EXECUTION_FAILED));
+    }
+
+    private boolean canRewindResearch(PipelineExecutionRow execution) {
+        if (EXECUTION_WAITING_INPUT.equals(execution.status())
+                || EXECUTION_WAITING_APPROVAL.equals(execution.status())
+                || EXECUTION_FAILED.equals(execution.status())) {
+            return true;
+        }
+        return EXECUTION_RUNNING.equals(execution.status()) && "RESEARCH".equals(execution.currentStage());
+    }
+
+    @Transactional
     public void applyFact(EventEnvelope fact) {
+        if (!isUuid(fact.executionId())) {
+            return;
+        }
         UUID executionId = UUID.fromString(fact.executionId());
         OffsetDateTime now = OffsetDateTime.now();
 
         switch (fact.type()) {
-            case RESEARCH_FINISHED -> applyResearchFinished(fact, executionId, now);
+            case RESEARCH_FINISHED -> {
+                if (acceptResearchFact(fact, executionId)) {
+                    applyResearchFinished(fact, executionId, now);
+                }
+            }
             case SANDBOX_STARTED -> {
-                updateStage(executionId, "BUILD", StageStatus.SUCCESS, now);
+                if (!acceptSandboxFact(executionId)) {
+                    return;
+                }
                 updateStage(executionId, "SANDBOX", StageStatus.RUNNING, now);
                 repository.updateExecution(executionId, EXECUTION_RUNNING, "SANDBOX", null);
             }
             case SANDBOX_PROGRESS -> {
+                if (!acceptSandboxFact(executionId)) {
+                    return;
+                }
                 repository.updateStagePayload(executionId, fact.stage().name(), fact.payload(), logRef(fact));
                 sseHub.emit(executionId, "log.append", new PipelineLogEvent(fact.stage().name(), fact.payload()));
             }
             case TELEMETRY_EVENT, TELEMETRY_METRIC -> {
-                sseHub.emit(executionId, "log.append", new PipelineLogEvent(fact.stage().name(), fact.payload()));
+                // Per-record telemetry lives in analytics; persisting it here would grow pipeline_logs without bound.
+                sseHub.emit(executionId, "telemetry.append", new PipelineLogEvent(fact.stage().name(), fact.payload()));
             }
             case SANDBOX_FINISHED -> {
-                updateStage(executionId, "SANDBOX", StageStatus.SUCCESS, now);
-                updateStage(executionId, "TEST", StageStatus.SUCCESS, now);
-                updateStage(executionId, "ANALYZE", StageStatus.SUCCESS, now);
-                updateStage(executionId, "QUALITY_GATES", StageStatus.SUCCESS, now);
-                updateStage(executionId, "APPROVAL", StageStatus.WAITING, now);
-                repository.updateExecution(executionId, EXECUTION_WAITING_APPROVAL, "APPROVAL", null);
+                if (acceptSandboxFact(executionId)) {
+                    applySandboxFinished(fact, executionId, now);
+                }
             }
             case SANDBOX_FAILED -> {
+                if (!acceptSandboxFact(executionId)) {
+                    return;
+                }
                 String stage = fact.stage().name();
                 repository.updateStageFailure(executionId, stage, errorSummary(fact), now);
                 repository.updateExecution(executionId, EXECUTION_FAILED, stage, now);
@@ -194,6 +286,236 @@ public class PipelineService {
             default -> {
             }
         }
+    }
+
+    private void applySandboxFinished(EventEnvelope fact, UUID executionId, OffsetDateTime now) {
+        JsonNode payload = fact.payload() == null ? objectMapper.createObjectNode() : fact.payload();
+        updateStage(executionId, "SANDBOX", StageStatus.SUCCESS, now);
+
+        String testFailure = sandboxTestFailure(payload);
+        if (testFailure != null) {
+            repository.updateStageFailure(executionId, "TEST", testFailure, now);
+            repository.updateExecution(executionId, EXECUTION_FAILED, "TEST", now);
+            sseHub.emit(executionId, "stage.updated", new PipelineStageResponse("TEST", StageStatus.FAILED.name()));
+            sseHub.emit(executionId, "execution.finished", new PipelineExecutionEvent(executionId, EXECUTION_FAILED));
+            return;
+        }
+
+        updateStage(executionId, "TEST", StageStatus.SUCCESS, now);
+        ObjectNode analysis = analyzeSummary(payload);
+        updateStage(executionId, "ANALYZE", StageStatus.SUCCESS, now);
+        repository.updateStagePayload(executionId, "ANALYZE", analysis, null);
+
+        QualityGateResult gates = evaluateQualityGates(executionId, analysis);
+        repository.updateStagePayload(executionId, "QUALITY_GATES", gates.result(), null);
+        if (!gates.passed()) {
+            repository.updateStageFailure(executionId, "QUALITY_GATES", gates.summary(), now);
+            repository.updateExecution(executionId, EXECUTION_FAILED, "QUALITY_GATES", now);
+            sseHub.emit(executionId, "stage.updated",
+                    new PipelineStageResponse("QUALITY_GATES", StageStatus.FAILED.name()));
+            sseHub.emit(executionId, "execution.finished", new PipelineExecutionEvent(executionId, EXECUTION_FAILED));
+            return;
+        }
+
+        updateStage(executionId, "QUALITY_GATES", StageStatus.SUCCESS, now);
+        updateStage(executionId, "APPROVAL", StageStatus.WAITING, now);
+        repository.updateExecution(executionId, EXECUTION_WAITING_APPROVAL, "APPROVAL", null);
+        scheduleApprovalNotification(executionId);
+    }
+
+    private void scheduleApprovalNotification(UUID executionId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notifyApprovalOwner(executionId);
+                }
+            });
+            return;
+        }
+        notifyApprovalOwner(executionId);
+    }
+
+    private void notifyApprovalOwner(UUID executionId) {
+        try {
+            approvalMailService.notifyIfNeeded(executionId);
+        } catch (RuntimeException ex) {
+            log.warn("Approval mail notification failed for execution {}", executionId, ex);
+        }
+    }
+
+    private String sandboxTestFailure(JsonNode payload) {
+        if (payload == null || !payload.hasNonNull("status")) {
+            return "SANDBOX_FINISHED payload is missing status";
+        }
+        String status = payload.path("status").asText("");
+        if (!"finished".equalsIgnoreCase(status) && !"success".equalsIgnoreCase(status)) {
+            return "SANDBOX_FINISHED payload status is not finished/success";
+        }
+        if (payload.has("requests") && payload.get("requests").canConvertToLong() && payload.get("requests").asLong() <= 0) {
+            return "SANDBOX_FINISHED recorded zero requests";
+        }
+        if (payload.has("successes") && payload.get("successes").canConvertToLong() && payload.get("successes").asLong() <= 0) {
+            return "SANDBOX_FINISHED recorded zero successful requests";
+        }
+        return null;
+    }
+
+    private ObjectNode analyzeSummary(JsonNode payload) {
+        ObjectNode summary = objectMapper.createObjectNode();
+        summary.put("kind", "sandbox-measurements");
+        if (payload.hasNonNull("instanceId")) {
+            summary.put("instanceId", payload.get("instanceId").asText());
+        }
+        if (payload.hasNonNull("status")) {
+            summary.put("status", payload.get("status").asText());
+        }
+        copyNumber(payload, summary, "requests");
+        copyNumber(payload, summary, "successes");
+        copyNumber(payload, summary, "errors");
+        Double successRatio = numberOrNull(payload, "successRatio");
+        Double errorRate = numberOrNull(payload, "errorRate");
+        Long requests = longOrNull(payload, "requests");
+        Long successes = longOrNull(payload, "successes");
+        Long errors = longOrNull(payload, "errors");
+        if (successRatio == null && requests != null && requests > 0 && successes != null) {
+            successRatio = (double) successes / (double) requests;
+        }
+        if (errorRate == null && requests != null && requests > 0 && errors != null) {
+            errorRate = (double) errors / (double) requests;
+        }
+        if (successRatio != null) {
+            summary.put("successRatio", successRatio);
+        }
+        if (errorRate != null) {
+            summary.put("errorRate", errorRate);
+        }
+        return summary;
+    }
+
+    private static void copyNumber(JsonNode payload, ObjectNode summary, String field) {
+        if (payload.has(field) && payload.get(field).isNumber()) {
+            summary.set(field, payload.get(field));
+        }
+    }
+
+    private static Long longOrNull(JsonNode node, String field) {
+        if (node == null || !node.has(field) || !node.get(field).canConvertToLong()) {
+            return null;
+        }
+        return node.get(field).asLong();
+    }
+
+    private QualityGateResult evaluateQualityGates(UUID executionId, JsonNode payload) {
+        JsonNode quality = qualityConfig(executionId);
+        ObjectNode result = objectMapper.createObjectNode();
+        result.put("passed", true);
+
+        if (quality == null || quality.isMissingNode() || quality.isNull() || !quality.isObject() || quality.isEmpty()) {
+            result.put("reason", "quality config absent");
+            return new QualityGateResult(true, result, null);
+        }
+
+        Double minSuccessRatio = numberOrNull(quality, "minSuccessRatio");
+        Double maxErrorRate = numberOrNull(quality, "maxErrorRate");
+        boolean requiresFacts = minSuccessRatio != null || maxErrorRate != null;
+        boolean hasSuccessRatio = numberOrNull(payload, "successRatio") != null;
+        boolean hasErrorRate = numberOrNull(payload, "errorRate") != null;
+        if (requiresFacts && !hasSuccessRatio && !hasErrorRate) {
+            result.put("passed", false);
+            String summary = "SANDBOX_FINISHED payload is missing successRatio and errorRate required by spec.quality";
+            result.put("reason", summary);
+            return new QualityGateResult(false, result, summary);
+        }
+        SandboxFacts facts = sandboxFacts(payload);
+        result.put("successRatio", facts.successRatio());
+        result.put("errorRate", facts.errorRate());
+        if (minSuccessRatio != null) {
+            result.put("minSuccessRatio", minSuccessRatio);
+        }
+        if (maxErrorRate != null) {
+            result.put("maxErrorRate", maxErrorRate);
+        }
+
+        if (minSuccessRatio != null && facts.successRatio() < minSuccessRatio) {
+            result.put("passed", false);
+            String summary = "successRatio " + facts.successRatio() + " < minSuccessRatio " + minSuccessRatio;
+            result.put("reason", summary);
+            return new QualityGateResult(false, result, summary);
+        }
+        if (maxErrorRate != null && facts.errorRate() > maxErrorRate) {
+            result.put("passed", false);
+            String summary = "errorRate " + facts.errorRate() + " > maxErrorRate " + maxErrorRate;
+            result.put("reason", summary);
+            return new QualityGateResult(false, result, summary);
+        }
+        return new QualityGateResult(true, result, null);
+    }
+
+    private JsonNode qualityConfig(UUID executionId) {
+        PipelineExecutionRow execution = repository.findExecution(executionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Pipeline execution not found"));
+        ConnectorVersionRef version = repository.findVersion(execution.versionId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector version not found"));
+        JsonNode manifest = version.manifest();
+        if (manifest == null || manifest.isNull()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Connector version manifest is missing");
+        }
+        return manifest.path("spec").path("quality");
+    }
+
+    private SandboxFacts sandboxFacts(JsonNode payload) {
+        Double successRatio = numberOrNull(payload, "successRatio");
+        Double errorRate = numberOrNull(payload, "errorRate");
+        if (successRatio == null && errorRate != null) {
+            successRatio = 1.0 - errorRate;
+        }
+        if (errorRate == null && successRatio != null) {
+            errorRate = 1.0 - successRatio;
+        }
+        if (successRatio == null) {
+            successRatio = 1.0;
+        }
+        if (errorRate == null) {
+            errorRate = 0.0;
+        }
+        return new SandboxFacts(successRatio, errorRate);
+    }
+
+    private static Double numberOrNull(JsonNode node, String field) {
+        if (node == null || !node.has(field) || !node.get(field).isNumber()) {
+            return null;
+        }
+        return node.get(field).asDouble();
+    }
+
+    private boolean acceptResearchFact(EventEnvelope fact, UUID executionId) {
+        PipelineExecutionRow execution = repository.findExecution(executionId).orElse(null);
+        if (execution == null
+                || !EXECUTION_RUNNING.equals(execution.status())
+                || !"RESEARCH".equals(execution.currentStage())) {
+            return false;
+        }
+        if (fact.payload() == null || !fact.payload().has("round")) {
+            return true;
+        }
+        ConnectorVersionRef version = repository.findVersion(execution.versionId()).orElse(null);
+        int expected = version == null || version.researchInput() == null
+                ? 0
+                : version.researchInput().path("round").asInt(0);
+        return fact.payload().path("round").asInt() == expected;
+    }
+
+    private boolean acceptSandboxFact(UUID executionId) {
+        PipelineExecutionRow execution = repository.findExecution(executionId).orElse(null);
+        if (execution == null || !EXECUTION_RUNNING.equals(execution.status())) {
+            return false;
+        }
+        if (!"RESEARCH".equals(execution.currentStage())) {
+            return true;
+        }
+        ConnectorVersionRef version = repository.findVersion(execution.versionId()).orElse(null);
+        return version != null && "SUCCESS".equalsIgnoreCase(version.researchStatus());
     }
 
     private void applyResearchFinished(EventEnvelope fact, UUID executionId, OffsetDateTime now) {
@@ -218,6 +540,9 @@ public class PipelineService {
 
                 connectorService.applyResearchedManifest(
                         execution.connectorId(), execution.versionId(), manifestYaml);
+                if (fact.payload().path("paramsHints").isObject()) {
+                    repository.mergeParamsHints(execution.versionId(), fact.payload().path("paramsHints"));
+                }
 
                 repository.updateResearchState(
                         execution.versionId(),
@@ -228,14 +553,10 @@ public class PipelineService {
                         null);
                 repository.updateStagePayload(executionId, "RESEARCH", fact.payload(), null);
                 updateStage(executionId, "RESEARCH", StageStatus.SUCCESS, now);
-                updateStage(executionId, "AI_GENERATE", StageStatus.SUCCESS, now);
-                updateStage(executionId, "VALIDATE", StageStatus.SUCCESS, now);
-                updateStage(executionId, "AI_REVIEW", StageStatus.SKIPPED, now);
-                repository.updateExecution(executionId, EXECUTION_RUNNING, "BUILD", null);
 
                 ConnectorVersionRef version = repository.findVersion(execution.versionId())
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Version not found"));
-                commandPublisher.publish(sandboxStartEnvelope(execution.connectorId(), version, execution));
+                runPreSandboxAndStart(execution, version);
             }
             case "NEEDS_INPUT" -> {
                 repository.updateResearchState(
@@ -257,7 +578,8 @@ public class PipelineService {
                 String summary = fact.payload().path("error").path("message").asText(errorSummary(fact));
                 repository.updateStageFailure(executionId, "RESEARCH", summary, now);
                 repository.updateExecution(executionId, EXECUTION_FAILED, "RESEARCH", now);
-                sseHub.emit(executionId, "stage.updated", new PipelineStageResponse("RESEARCH", StageStatus.FAILED.name()));
+                sseHub.emit(executionId, "stage.updated",
+                        new PipelineStageResponse("RESEARCH", StageStatus.FAILED.name(), summary));
                 sseHub.emit(executionId, "execution.finished", new PipelineExecutionEvent(executionId, EXECUTION_FAILED));
             }
             default -> {
@@ -267,11 +589,22 @@ public class PipelineService {
         }
     }
 
+    private void runPreSandboxAndStart(PipelineExecutionRow execution, ConnectorVersionRef version) {
+        try {
+            ConnectorVersionRef ready = stageRunner.run(execution.id(), version);
+            commandPublisher.publish(sandboxStartEnvelope(execution.connectorId(), ready, execution));
+        } catch (StageExecutionException e) {
+            OffsetDateTime failedAt = OffsetDateTime.now();
+            repository.updateStageFailure(execution.id(), e.stage(), e.getMessage(), failedAt);
+            repository.updateExecution(execution.id(), EXECUTION_FAILED, e.stage(), failedAt);
+            sseHub.emit(execution.id(), "stage.updated", new PipelineStageResponse(e.stage(), StageStatus.FAILED.name()));
+            sseHub.emit(execution.id(), "execution.finished", new PipelineExecutionEvent(execution.id(), EXECUTION_FAILED));
+        }
+    }
+
     private StageStatus initialStatus(String stage, boolean needsResearch) {
         return switch (stage) {
             case "RESEARCH" -> needsResearch ? StageStatus.PENDING : StageStatus.SUCCESS;
-            case "AI_GENERATE", "VALIDATE" -> needsResearch ? StageStatus.PENDING : StageStatus.SUCCESS;
-            case "AI_REVIEW" -> needsResearch ? StageStatus.PENDING : StageStatus.SKIPPED;
             default -> StageStatus.PENDING;
         };
     }
@@ -320,6 +653,18 @@ public class PipelineService {
         return fact.payload().hasNonNull("error") ? fact.payload().get("error").asText() : null;
     }
 
+    private static boolean isUuid(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        try {
+            UUID.fromString(value);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     private static String textOrNull(JsonNode payload, String field) {
         JsonNode node = payload.get(field);
         if (node == null || node.isNull() || !node.isValueNode()) {
@@ -329,8 +674,15 @@ public class PipelineService {
         return value == null || value.isBlank() ? null : value;
     }
 
+    private JsonNode paramsFrom(ConnectorVersionRef version) {
+        if (version.researchInput() != null && version.researchInput().path("paramsHints").isObject()) {
+            return version.researchInput().get("paramsHints");
+        }
+        return objectMapper.createObjectNode();
+    }
+
     private PipelineStageResponse toResponse(PipelineStageRow row) {
-        return new PipelineStageResponse(row.name(), row.status());
+        return new PipelineStageResponse(row.name(), row.status(), row.errorSummary());
     }
 
     private EventEnvelope researchStartEnvelope(
@@ -342,12 +694,15 @@ public class PipelineService {
         payload.putNull("tenantId");
         payload.put("round", round);
         JsonNode input = version.researchInput() == null ? objectMapper.createObjectNode() : version.researchInput();
-        payload.set("input", input);
-        if (version.researchResultUri() != null) {
-            ObjectNode inputCopy = input.deepCopy();
-            inputCopy.put("priorResultUri", version.researchResultUri());
-            payload.set("input", inputCopy);
+        ObjectNode inputCopy = input.deepCopy();
+        String connectorName = connectorService.connectorName(connectorId);
+        if (connectorName != null && !connectorName.isBlank()) {
+            inputCopy.put("connectorName", connectorName);
         }
+        if (version.researchResultUri() != null) {
+            inputCopy.put("priorResultUri", version.researchResultUri());
+        }
+        payload.set("input", inputCopy);
 
         return new EventEnvelope(
                 UUID.randomUUID().toString(),
@@ -369,6 +724,7 @@ public class PipelineService {
         payload.put("connectorId", connectorId.toString());
         payload.put("executionId", execution.id().toString());
         payload.put("versionId", version.versionId().toString());
+        payload.set("params", paramsFrom(version));
         if (version.contentDigest() != null) {
             payload.put("contentDigest", version.contentDigest());
         }
@@ -401,11 +757,20 @@ record PipelineExecutionResponse(
         JsonNode research) {
 }
 
-record PipelineStageResponse(String name, String status) {
+record PipelineStageResponse(String name, String status, String errorSummary) {
+    PipelineStageResponse(String name, String status) {
+        this(name, status, null);
+    }
 }
 
 record PipelineLogEvent(String stage, Object payload) {
 }
 
 record PipelineExecutionEvent(UUID executionId, String status) {
+}
+
+record QualityGateResult(boolean passed, ObjectNode result, String summary) {
+}
+
+record SandboxFacts(double successRatio, double errorRate) {
 }

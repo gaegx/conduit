@@ -1,5 +1,6 @@
 package com.diploma.platform.platformapi.connector;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -9,6 +10,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 class ManifestValidatorTest {
@@ -51,6 +53,63 @@ class ManifestValidatorTest {
                     topic: connectors.weather.current
                 """;
         assertThatCode(() -> validator.validate(yamlMapper.readTree(yaml))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void acceptsWebsocketV1() throws Exception {
+        String yaml = """
+                apiVersion: connector.diploma/v1
+                kind: Connector
+                metadata:
+                  id: sample-ws
+                  name: Sample WS
+                  version: "1"
+                spec:
+                  transport: websocket
+                  source:
+                    url: wss://example.com/stream
+                    subscribe:
+                      payload:
+                        channel: quotes
+                  auth:
+                    type: none
+                  output:
+                    topic: t
+                """;
+        assertThatCode(() -> validator.validate(yamlMapper.readTree(yaml))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void acceptsWebhookV1() throws Exception {
+        String yaml = """
+                apiVersion: connector.diploma/v1
+                kind: Connector
+                metadata:
+                  id: sample-hook
+                  name: Sample Hook
+                  version: "1"
+                spec:
+                  transport: webhook
+                  source:
+                    path: /hooks/events
+                  auth:
+                    type: none
+                  output:
+                    topic: hooks.raw
+                """;
+        assertThatCode(() -> validator.validate(yamlMapper.readTree(yaml))).doesNotThrowAnyException();
+    }
+
+    @Test
+    void acceptsLegacyWebsocketAndWebhookTransports() {
+        ObjectNode websocket = jsonMapper.createObjectNode();
+        websocket.put("id", "echo-ws");
+        websocket.put("transport", "websocket");
+        ObjectNode webhook = jsonMapper.createObjectNode();
+        webhook.put("id", "echo-hook");
+        webhook.put("transport", "webhook");
+        assertThatCode(() -> validator.validate(websocket)).doesNotThrowAnyException();
+        assertThatCode(() -> validator.validate(webhook)).doesNotThrowAnyException();
     }
 
     @Test

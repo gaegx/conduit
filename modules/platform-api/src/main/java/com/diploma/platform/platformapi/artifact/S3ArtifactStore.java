@@ -51,6 +51,23 @@ public class S3ArtifactStore implements ArtifactStore {
     }
 
     @Override
+    public String putNamed(UUID connectorId, UUID versionId, String fileName, byte[] bytes) {
+        String key = "connectors/" + connectorId + "/" + versionId + "/" + fileName;
+        try {
+            s3Client.putObject(
+                    PutObjectRequest.builder()
+                            .bucket(properties.getBucket())
+                            .key(key)
+                            .contentType("application/json")
+                            .build(),
+                    RequestBody.fromBytes(bytes));
+            return "s3://" + properties.getBucket() + "/" + key;
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "S3 put failed: " + e.getMessage());
+        }
+    }
+
+    @Override
     public byte[] getManifest(String artifactUri) {
         ParsedS3Uri parsed = parse(artifactUri);
         try {

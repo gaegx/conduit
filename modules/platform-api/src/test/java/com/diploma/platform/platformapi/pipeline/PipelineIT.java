@@ -58,6 +58,33 @@ class PipelineIT {
     ObjectMapper objectMapper;
 
     @Test
+    void manualManifestSaveSkipsResearchOnNextPipelineStart() throws Exception {
+        String jwt = login();
+        ResponseEntity<JsonNode> created = postAuth(jwt, "/api/connectors", Map.of(
+                "name", "weather",
+                "researchInput", Map.of(
+                        "docsText", "GET /forecast needs latitude",
+                        "userIntent", "current temperature")));
+        String connectorId = created.getBody().get("id").asText();
+        String yaml = new ClassPathResource("manifests/echo-rest.yaml")
+                .getContentAsString(StandardCharsets.UTF_8)
+                .replace("id: echo-rest", "id: research-draft")
+                .replace("{{params.message}}", "{{params.latitude}}");
+
+        ResponseEntity<JsonNode> saved = postAuth(jwt, "/api/connectors/" + connectorId + "/manifest", Map.of(
+                "manifestYaml", yaml));
+        assertThat(saved.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        ResponseEntity<JsonNode> started = postAuth(jwt, "/api/connectors/" + connectorId + "/pipeline/start", Map.of());
+        assertThat(started.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+        ResponseEntity<JsonNode> fetched = getAuth(jwt, "/api/connectors/" + connectorId + "/pipeline");
+        assertThat(fetched.getBody().path("stages")).isNotEmpty();
+        assertThat(stage(fetched.getBody(), "RESEARCH").get("status").asText()).isEqualTo("SUCCESS");
+        assertThat(fetched.getBody().get("currentStage").asText()).isNotEqualTo("RESEARCH");
+    }
+
+    @Test
     void startPipelineCreatesStagesWithLocalSuccess() throws Exception {
         String jwt = login();
         String connectorId = createConnector(jwt);
@@ -78,8 +105,8 @@ class PipelineIT {
         assertThat(stage(exec, "RESEARCH").get("status").asText()).isEqualTo("SUCCESS");
         assertThat(stage(exec, "AI_GENERATE").get("status").asText()).isEqualTo("SUCCESS");
         assertThat(stage(exec, "VALIDATE").get("status").asText()).isEqualTo("SUCCESS");
-        assertThat(stage(exec, "AI_REVIEW").get("status").asText()).isEqualTo("SKIPPED");
-        assertThat(stage(exec, "BUILD").get("status").asText()).isEqualTo("PENDING");
+        assertThat(stage(exec, "AI_REVIEW").get("status").asText()).isEqualTo("SUCCESS");
+        assertThat(stage(exec, "BUILD").get("status").asText()).isEqualTo("SUCCESS");
         assertThat(stage(exec, "SANDBOX").get("status").asText()).isEqualTo("PENDING");
         assertThat(stage(exec, "TEST").get("status").asText()).isEqualTo("PENDING");
     }

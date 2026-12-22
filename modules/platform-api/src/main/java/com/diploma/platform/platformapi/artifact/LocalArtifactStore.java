@@ -33,6 +33,19 @@ public class LocalArtifactStore implements ArtifactStore {
     }
 
     @Override
+    public String putNamed(UUID connectorId, UUID versionId, String fileName, byte[] bytes) {
+        Path file = root.resolve("connectors").resolve(connectorId.toString()).resolve(versionId.toString())
+                .resolve(fileName);
+        try {
+            Files.createDirectories(file.getParent());
+            Files.write(file, bytes);
+            return "file://" + file;
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to store artifact: " + e.getMessage());
+        }
+    }
+
+    @Override
     public byte[] getManifest(String artifactUri) {
         if (artifactUri == null || !artifactUri.startsWith("file://")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported artifactUri for local store");

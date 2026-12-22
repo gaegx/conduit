@@ -19,12 +19,20 @@ public class PipelineSseHub {
 
     private final ConcurrentHashMap<UUID, CopyOnWriteArrayList<SseEmitter>> emitters = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper;
+    private final PipelineLogWriter pipelineLogWriter;
 
-    PipelineSseHub(ObjectMapper objectMapper) {
+    PipelineSseHub(ObjectMapper objectMapper, PipelineLogWriter pipelineLogWriter) {
         this.objectMapper = objectMapper;
+        this.pipelineLogWriter = pipelineLogWriter;
     }
 
     public void emit(UUID executionId, String eventName, Object data) {
+        try {
+            pipelineLogWriter.persist(executionId, eventName, data);
+        } catch (RuntimeException ignored) {
+            // Persistence must not interrupt the live SSE stream.
+        }
+
         List<SseEmitter> executionEmitters = emitters.get(executionId);
         if (executionEmitters == null || executionEmitters.isEmpty()) {
             return;

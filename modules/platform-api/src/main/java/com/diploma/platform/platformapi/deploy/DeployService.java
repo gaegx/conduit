@@ -2,6 +2,7 @@ package com.diploma.platform.platformapi.deploy;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.UUID;
 
 import com.diploma.platform.events.EventEnvelope;
@@ -13,6 +14,7 @@ import com.diploma.platform.platformapi.pipeline.PipelineExecutionRepository.Con
 import com.diploma.platform.platformapi.pipeline.PipelineExecutionRepository.PipelineExecutionRow;
 import com.diploma.platform.platformapi.pipeline.PipelineSseHub;
 import com.diploma.platform.platformapi.pipeline.StageStatus;
+import com.diploma.platform.platformapi.secret.SecretService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
@@ -32,13 +34,15 @@ public class DeployService {
     private final CommandPublisher commandPublisher;
     private final PipelineSseHub sseHub;
     private final ObjectMapper objectMapper;
+    private final SecretService secretService;
 
     DeployService(PipelineExecutionRepository repository, CommandPublisher commandPublisher, PipelineSseHub sseHub,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper, SecretService secretService) {
         this.repository = repository;
         this.commandPublisher = commandPublisher;
         this.sseHub = sseHub;
         this.objectMapper = objectMapper;
+        this.secretService = secretService;
     }
 
     @Transactional
@@ -66,6 +70,10 @@ public class DeployService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector version not found"));
         if (!version.connectorId().equals(connectorId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector version not found");
+        }
+        if (version.contentDigest() != null && version.contentDigest().startsWith("sha256:pending")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Cannot rollback to a research draft without a verified manifest");
         }
 
         commandPublisher.publish(command(EventType.ROLLBACK, connectorId, UUID.randomUUID(), version,
@@ -125,6 +133,14 @@ public class DeployService {
         if (type == EventType.DEPLOY || type == EventType.ROLLBACK) {
             payload.put("mode", "PRODUCTION");
             payload.set("manifest", version.manifest());
+            if (version.researchInput() != null && version.researchInput().path("paramsHints").isObject()) {
+                payload.set("params", version.researchInput().get("paramsHints"));
+            }
+            ObjectNode secrets = objectMapper.createObjectNode();
+            for (Map.Entry<String, String> entry : secretService.valuesFor(connectorId).entrySet()) {
+                secrets.put(entry.getKey(), entry.getValue());
+            }
+            payload.set("secrets", secrets);
         }
         if (version.contentDigest() != null) {
             payload.put("contentDigest", version.contentDigest());

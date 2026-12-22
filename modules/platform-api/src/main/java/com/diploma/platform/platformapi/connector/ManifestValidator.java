@@ -23,7 +23,7 @@ class ManifestValidator {
     static final String API_VERSION = "connector.diploma/v1";
     static final String KIND = "Connector";
 
-    private static final Set<String> TRANSPORTS_V1 = Set.of("http", "websocket");
+    private static final Set<String> TRANSPORTS_V1 = Set.of("http", "websocket", "webhook");
     private static final Set<String> TRANSPORTS_LEGACY = Set.of("http", "websocket", "webhook");
     private static final Set<String> AUTH_TYPES = Set.of("none", "apiKey", "bearer", "basic");
     private static final Pattern ID_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
@@ -66,14 +66,7 @@ class ManifestValidator {
         }
 
         JsonNode source = object(spec, "source");
-        requireNonBlank(source, "method", "spec.source.method is required");
-        String url = text(source, "url");
-        if (url == null || url.isBlank()) {
-            throw badRequest("spec.source.url is required");
-        }
-        if (!(url.startsWith("https://") || url.startsWith("http://"))) {
-            throw badRequest("spec.source.url must be absolute http(s) URL");
-        }
+        validateSource(transport, source);
 
         JsonNode auth = object(spec, "auth");
         String authType = text(auth, "type");
@@ -98,6 +91,9 @@ class ManifestValidator {
                 throw badRequest("spec.polling.interval is required (e.g. 60s, 5m)");
             }
         }
+        if ("websocket".equals(transport) && spec.has("polling") && !spec.get("polling").isNull()) {
+            throw badRequest("spec.polling must be omitted for websocket");
+        }
 
         JsonNode output = object(spec, "output");
         requireNonBlank(output, "topic", "spec.output.topic is required");
@@ -108,8 +104,37 @@ class ManifestValidator {
 
     private void validateLegacy(JsonNode manifest) {
         String transport = text(manifest, "transport");
-        if (transport == null || !TRANSPORTS_LEGACY.contains(transport.toLowerCase(Locale.ROOT))) {
+        String normalized = transport == null ? null : transport.toLowerCase(Locale.ROOT);
+        if (normalized == null || !TRANSPORTS_LEGACY.contains(normalized)) {
             throw badRequest("Unsupported manifest transport");
+        }
+    }
+
+    private void validateSource(String transport, JsonNode source) {
+        if ("http".equals(transport)) {
+            requireNonBlank(source, "method", "spec.source.method is required");
+            String url = text(source, "url");
+            if (url == null || url.isBlank()) {
+                throw badRequest("spec.source.url is required");
+            }
+            if (!(url.startsWith("https://") || url.startsWith("http://"))) {
+                throw badRequest("spec.source.url must be absolute http(s) URL");
+            }
+            return;
+        }
+        if ("websocket".equals(transport)) {
+            String url = text(source, "url");
+            if (url == null || !(url.startsWith("wss://") || url.startsWith("ws://"))) {
+                throw badRequest("spec.source.url must be absolute ws(s) URL");
+            }
+            if (!source.path("subscribe").isObject()) {
+                throw badRequest("spec.source.subscribe object is required for websocket");
+            }
+            return;
+        }
+        String path = text(source, "path");
+        if (path != null && !path.startsWith("/")) {
+            throw badRequest("spec.source.path must start with /");
         }
     }
 

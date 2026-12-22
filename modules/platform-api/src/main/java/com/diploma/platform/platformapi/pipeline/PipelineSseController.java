@@ -14,13 +14,16 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 class PipelineSseController {
 
     private final PipelineSseHub sseHub;
+    private final com.diploma.platform.platformapi.connector.ConnectorAccess access;
 
-    PipelineSseController(PipelineSseHub sseHub) {
+    PipelineSseController(PipelineSseHub sseHub, com.diploma.platform.platformapi.connector.ConnectorAccess access) {
         this.sseHub = sseHub;
+        this.access = access;
     }
 
     @GetMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     SseEmitter subscribe(@PathVariable UUID executionId) {
+        access.requireOwnedExecution(executionId);
         return sseHub.subscribe(executionId);
     }
 }
