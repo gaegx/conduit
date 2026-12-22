@@ -1,34 +1,63 @@
-# Diploma Platform - MVP Phase 1
+# Conduit
 
-Maven multi-module monorepo (`modules/`) with Docker Compose for the local demo stack.
+Conduit turns an API description into a running connector. An operator supplies OpenAPI, a documentation URL, documentation text, or a Manifest YAML. The platform researches the source, builds a Manifest, checks it in a sandbox, and after approval starts collection.
 
-| Service | Module | Port |
+The platform stores the executable version. GitHub is export and import only: a connector is never deployed from live git HEAD.
+
+## What it does
+
+- Creates a connector from an OpenAPI URL, an OpenAPI file, a documentation URL, documentation text, or Manifest YAML.
+- Researches the source and writes a Connector Manifest.
+- Pauses research when a required value is missing, then continues after an answer in the connector chat.
+- Validates the Manifest, runs it in an isolated sandbox container, and applies quality gates.
+- Waits for approval, then starts a separate container for the working connector.
+- Stores collected records and exports them as CSV.
+- Keeps connector secrets encrypted. The interface shows secret names and does not return secret values.
+- Shows pipeline stages live and links runtime metrics to Grafana.
+
+The control plane is available in English and Russian.
+
+## Architecture
+
+| Service | Role | Port |
 | --- | --- | --- |
-| Control plane | `platform-api` | 8080 |
-| Data plane | `sandbox-runtime` | 8081 |
-| Telemetry | `analytics` | 8082 |
-| Research (independent) | `services/research` | 8084 |
-| Frontend | `frontend` (Compose nginx) | 5173 |
-| Postgres | Compose infra | 5432 |
-| Redis | Compose infra | 6379 |
-| ClickHouse HTTP/native | Compose infra | 8123 / 9000 |
-| Object storage (S3 API via Silo; service `minio`) | Compose infra | 9002 (API) / 9001 (console) |
+| Frontend | Control plane UI | 5173 |
+| `platform-api` | Auth, connectors, pipeline, secrets, SSE | 8080 |
+| `research` | Documentation to Manifest | 8084 |
+| `sandbox-runtime` | Starts one container per connector run | 8081 |
+| `analytics` | Telemetry and collected records | 8082 |
+| Postgres | Platform state | 5432 |
+| Redis | Commands, facts, and telemetry streams | 6379 |
+| ClickHouse | Telemetry and records | 8123 |
+| Object storage | Manifest packages addressed by digest | 9002 |
+| Grafana | Dashboards | 3001 |
 
-## Prerequisites
+Pipeline:
 
-- Java 21
-- Maven 3.9+ (`mvn` on `PATH`, or invoke your Maven executable directly)
-- Docker Desktop with Linux containers enabled
-- Node.js 20+ for the optional frontend dev server
-
-On Windows, this task was developed with:
-
-```powershell
-$env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.11.10-hotspot"
-$mvn = "$env:TEMP\apache-maven-3.9.6\bin\mvn.cmd"
+```text
+RESEARCH → AI_GENERATE → VALIDATE → AI_REVIEW → BUILD → SANDBOX → TEST
+  → ANALYZE → QUALITY_GATES → APPROVAL → DEPLOY → RUNNING
 ```
 
-## Run the Full Local Stack
+Research uses a language model when the source is documentation text or a documentation page. OpenAPI is parsed directly. `AI_GENERATE` fixes the researched Manifest as a platform artifact. The runner executes that Manifest.
+
+Each sandbox check and each working deployment starts its own Docker container from `diploma/connector-runner:local`.
+
+## Requirements
+
+- Java 21
+- Maven 3.9+
+- Docker with Linux containers
+- Node.js 22 for frontend development and tests
+
+Documentation research needs a model key:
+
+```powershell
+$env:APP_LLM_ENABLED = "true"
+$env:APP_LLM_API_KEY = "your-key"
+```
+
+## Run locally
 
 From the repository root:
 
@@ -36,187 +65,89 @@ From the repository root:
 docker compose up --build -d
 ```
 
-Compose builds and starts:
+Then open:
 
-- `platform-api` with Postgres, Redis, and MinIO artifact store
-- `sandbox-runtime` with Redis, MinIO (digest verify), and Docker socket access
-- `analytics` with ClickHouse and Redis
-- `research` on `:8084` (independent service; Redis `research.start` / `research.finished`)
-- `minio` service (image `pgsty/silo`) for connector artifact blobs (`contentDigest` / `artifactUri`). Upstream `minio/minio` was removed from Docker Hub.
-- `frontend` on `:5173` (nginx SPA; proxies `/api` → platform-api, `/api/metrics` → analytics)
+- UI: http://localhost:5173
+- API: http://localhost:8080
+- Grafana: http://localhost:3001
 
-The sandbox runtime uses the Docker socket to spawn connector containers. On Docker Desktop for Windows, `docker-compose.yml` mounts it as:
-
-```yaml
-//var/run/docker.sock:/var/run/docker.sock
-```
-
-Check service status:
+Local Compose signs in as `admin` / `admin`. Change these values before any shared deployment.
 
 ```powershell
 docker compose ps
-docker compose logs -f platform-api sandbox-runtime analytics
-```
-
-Stop the stack:
-
-```powershell
+docker compose logs -f platform-api research sandbox-runtime analytics
 docker compose down
 ```
 
-Remove local data volumes when you want a clean database:
+`docker compose down -v` also removes local database volumes.
+
+## Create a connector
+
+1. Sign in and open **Create connector**.
+2. Choose a source:
+   - OpenAPI URL or file, plus the collection goal.
+   - Documentation URL, plus the collection goal.
+   - Documentation text. The pasted text is the collection goal.
+   - Your own Manifest YAML.
+3. Start the pipeline and follow the stages.
+4. Answer the chat if research needs a parameter, interval, or secret name.
+5. Approve the connector after the sandbox checks pass.
+6. Open **Data** to inspect records and download CSV.
+
+A public documentation page must contain the API text. A page that only loads a script shell is a poor research source.
+
+## Trust and secrets
+
+On create or research success, the platform stores the Manifest, computes a SHA-256 digest, and writes the package to object storage. Sandbox and deploy load that package and refuse to start if the digest does not match.
+
+```http
+POST /api/connectors/{id}/export/github
+POST /api/connectors/{id}/import/github
+```
+
+Import creates a new platform version and runs the pipeline again.
+
+Secret values are written once, stored encrypted, and injected into the connector container for that run.
+
+## Observability
+
+Grafana opens **Platform overview** by default. Other dashboards:
+
+- Connector performance
+- LLM token consumption
+- Platform logs
+
+Local Grafana login is `admin` / `admin`.
+
+## Tests
 
 ```powershell
-docker compose down -v
+mvn -q test
+mvn -q -f services/research/pom.xml test
+cd frontend
+npm ci
+npm test
+npm run build
 ```
 
-## Connector runner image
-
-Sandbox/production containers use `diploma/connector-runner:local` (Manifest v1 HTTP polling via SDK).
-
-Build just the runner:
+Research sits outside the root Maven reactor. Install `modules/common-events` first if the research build cannot resolve it:
 
 ```powershell
-docker compose build connector-runner
+mvn -q -pl modules/common-events install -DskipTests
 ```
 
-Optional secrets for connectors (forwarded into containers when prefixed with `SECRET_`):
-
-```yaml
-# docker-compose.yml → sandbox-runtime.environment
-SECRET_OPENWEATHER_API_KEY: your-key
-```
-
-After `docker compose up --build -d`, run:
+The Compose smoke path is:
 
 ```powershell
 .\scripts\e2e-smoke.ps1
 ```
 
-The smoke script performs the happy path:
+## Documentation
 
-1. Login as `admin` / `admin`.
-2. Create a connector from `modules/platform-api/src/main/resources/manifests/echo-rest.yaml`.
-3. Start a pipeline.
-4. Poll until `WAITING_APPROVAL`.
-5. Approve the execution.
-6. Confirm the execution reaches `RUNNING` or `SUCCESS`.
-
-Useful overrides:
-
-```powershell
-.\scripts\e2e-smoke.ps1 -ApiBaseUrl http://localhost:8080 -TimeoutSeconds 180
-.\scripts\e2e-smoke.ps1 -ManifestPath .\path\to\manifest.json
-```
-
-If the script times out, it prints the status and stage history it observed before failing.
-
-## Build Without Docker
-
-```powershell
-mvn -q -DskipTests package
-```
-
-Or with an explicit Maven path:
-
-```powershell
-& $mvn -q -DskipTests package
-```
-
-## Run Services Without Docker
-
-Start only the infra:
-
-```powershell
-docker compose up -d postgres redis clickhouse
-```
-
-Then run Java terminals:
-
-```powershell
-mvn -pl modules/platform-api spring-boot:run
-mvn -pl modules/sandbox-runtime spring-boot:run
-mvn -pl modules/analytics spring-boot:run
-# Research is outside the reactor:
-#   mvn -f services/research/pom.xml spring-boot:run
-```
-
-When running the Java apps on the host, their default config points at localhost infra ports.
-
-## Research Service
-
-Independent app: [`services/research`](services/research) (port `8084`). Not a module of `diploma-platform`.
-
-```powershell
-mvn -f pom.xml -pl modules/common-events -am install -DskipTests
-mvn -f services/research/pom.xml spring-boot:run
-```
-
-- Product: Redis `research.start` → `research.finished` (consumer group `research`)
-- Sync eval: `POST /api/study` (JWT = same `APP_JWT_SECRET` as platform-api)
-- Design: [docs/design/research-agent.md](docs/design/research-agent.md), [research-service-internals.md](docs/design/research-service-internals.md)
-
-Docs-only path needs OpenRouter: `APP_LLM_ENABLED=true`, `APP_LLM_API_KEY=sk-or-...`
-
-## Connector artifacts (platform SoT)
-
-Create connector stores a canonical manifest blob + `contentDigest` (SHA-256). Compose uses MinIO (`s3://connectors/...`). Local runs default to `app.artifacts.type=local`.
-
-GitHub is **export/import only** — never the runtime source of truth:
-
-```http
-POST /api/connectors/{id}/export/github
-{ "owner": "acme", "repo": "connectors", "branch": "main", "pathPrefix": "connectors" }
-
-POST /api/connectors/{id}/import/github
-{ "owner": "acme", "repo": "connectors", "path": "connectors/echo-rest/manifest.yaml", "ref": "main" }
-```
-
-Import creates a **new** version (re-validate + pipeline). Sandbox/deploy load the blob by `artifactUri` and verify digest.
-
-See `docs/design/connector-artifact-trust.md`.
-
-## Observability (Grafana + Loki)
-
-Compose also starts:
-
-| Service | Port | Purpose |
-|---------|------|---------|
-| Grafana | 3001 (container 3000) | Dashboards (perf, LLM tokens, logs) |
-| Loki | 3100 | Log store |
-| Alloy | — | Docker log shipper → Loki |
-
-Login: **admin / admin**. Provisioned dashboards:
-
-- **Connector performance** — latency avg/p95, request/error rate, pipeline stage durations
-- **LLM token consumption** — prompt/completion/total by model & Research role
-- **Platform logs** — Loki explore by compose service
-
-Telemetry path: connector-runner / Research → Redis `platform.telemetry` → analytics → ClickHouse. LLM token metrics require `APP_LLM_ENABLED=true` + OpenRouter key on `research`.
-
-## Stand verification (Research UI)
-
-Checklist for Research → Manifest E2E on a stand (UI, NEEDS_INPUT, manifest, optional Grafana):
-
-[`docs/runbooks/research-frontend-e2e-stand.md`](docs/runbooks/research-frontend-e2e-stand.md)
-
-Product overview slides: [`docs/Diploma-Platform.pptx`](docs/Diploma-Platform.pptx)  
-Mentor deck: [`docs/Diploma-Platform-mentor.pptx`](docs/Diploma-Platform-mentor.pptx)
-
-## Frontend
-
-Compose serves the UI at **http://localhost:5173** (nginx + reverse proxy to APIs).
-
-For hot-reload local development instead of the image:
-
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-
-Optional Grafana link override (Compose build-arg / Vite env):
-
-```powershell
-$env:VITE_GRAFANA_URL = "http://localhost:3001"
-```
+- [Product](PRODUCT.md)
+- [Design system](DESIGN.md)
+- [Manifest v1](docs/design/connector-manifest-v1.md)
+- [Artifact trust](docs/design/connector-artifact-trust.md)
+- [Research](docs/design/research-agent.md)
+- [Stand checklist](docs/runbooks/research-frontend-e2e-stand.md)
+- [Observability](observability/README.md)

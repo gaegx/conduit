@@ -56,7 +56,8 @@ spec:
 | Value | Support in MVP |
 |-------|----------------|
 | `http` | yes — polling runner |
-| `websocket` | Research may emit valid Manifest (`SUCCESS`); **runner later** — platform must not start sandbox until WS runtime exists |
+| `websocket` | yes — subscribe/heartbeat runner |
+| `webhook` | yes — inbound receiver; sandbox posts a local probe |
 
 ### spec.source (http)
 
@@ -149,6 +150,8 @@ spec:
 | `fields` | map of output field → JSONPath into raw JSON |
 
 Raw payload is always available; `map` builds a projected `payload`.
+
+When field paths share one array marker (`[*]` or a saved `[0]`), each HTTP poll emits one record per array item. Parent fields such as `$.metadata.count` are copied onto every record. Two different arrays in one map stay a single record.
 
 ### spec.resources (optional)
 

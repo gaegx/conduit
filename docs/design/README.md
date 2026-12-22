@@ -38,7 +38,7 @@ Product path: **Research is pipeline stage 0** ([research-agent.md](research-age
 - [x] Connector SDK design doc
 - [x] Java SPI skeleton in `modules/connector-sdk`
 - [x] Connector artifact trust model (platform SoT + digest; GitHub export-only)
-- [ ] Research Agent as pipeline stage ([research-agent.md](research-agent.md))
+- [x] Research Agent as pipeline stage ([research-agent.md](research-agent.md))
 - [x] Research Service internals design freeze ([research-service-internals.md](research-service-internals.md))
 - [x] Research JSON Schema pack ([schemas/README.md](../../schemas/README.md))
 - [x] Manifest websocket source shape ([connector-manifest-v1.md](connector-manifest-v1.md))
@@ -51,7 +51,7 @@ Product path: **Research is pipeline stage 0** ([research-agent.md](research-age
 2. **UI** — YAML paste done (echo sample); optional OpenWeather sample polish.
 3. **OpenAPI parser** — done in `services/research` (`OpenApiToApiModelParser`).
 4. **Research service** — independent Compose service on `:8084` (`services/research`): Redis worker + sync `POST /api/study`. Docs path needs OpenRouter (`APP_LLM_*`).
-5. **Research Agent (pipeline)** — in progress: independent service [`services/research`](../../services/research) (Redis worker + sync API); platform orchestration + UI still to wire (see [research-agent.md](research-agent.md)).
+5. **Research Agent (pipeline)** — wired: Redis worker, platform orchestration, NEEDS_INPUT UI. Remaining: research packs in object storage, `sourceUrl` fetch, LLM docs path on the stand.
 6. **Eval harness** — parser + pipeline unit tests; expand golden-file diffs / prompt snapshots; async research golden.
 7. **SDK emitters + ManifestHttpConnector** — done (`ManifestHttpConnector` + runner).
 8. **Replace busybox** — done (`diploma/connector-runner:local`).
@@ -59,7 +59,7 @@ Product path: **Research is pipeline stage 0** ([research-agent.md](research-age
 10. **Stdout → telemetry** — done (`ConnectorLogTelemetryBridge`).
 11. **UI Research / Study flow** — submit docs → pipeline RESEARCH strip (SSE); waiting-input; paste YAML remains for ops.
 12. **Artifact trust impl** — done: MinIO/S3 + local store, `content_digest` / `artifact_uri`, runtime digest verify, `POST .../export|import/github` (see [connector-artifact-trust.md](connector-artifact-trust.md)).
-13. **JAVA_SDK publish** — implement `JavaSdkPackageBuilder` + registry digest when codegen is ready (only after RESEARCH SUCCESS).
+13. **JAVA_SDK publish** — `JavaSdkPackageBuilder` emits the SDK project and a package digest after RESEARCH SUCCESS.
 14. **project-context MCP** — enable server and save ADR: platform SoT + GitHub export-only.
 
 ---
