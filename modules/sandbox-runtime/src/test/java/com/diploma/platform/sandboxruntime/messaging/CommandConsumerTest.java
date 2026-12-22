@@ -6,14 +6,20 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.refEq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 import com.diploma.platform.events.EventEnvelope;
 import com.diploma.platform.events.EventType;
@@ -44,12 +50,15 @@ class CommandConsumerTest {
             instanceRepository,
             telemetryBridge,
             manifestResolver,
-            objectMapper);
+            objectMapper,
+            20L,
+            Runnable::run);
 
     @Test
-    void onSandboxStartCallsExecutorAndPublishesStarted() {
+    void onSandboxStartWaitsForRunnerExitThenPublishesFinished() {
         EventEnvelope command = sandboxStartEnvelope();
         when(executor.start(any())).thenReturn("instance-1");
+        when(executor.waitForExit(eq("instance-1"), any(Duration.class))).thenReturn(0);
         var expectedSpec = new SandboxSpec(
                 command.connectorId(),
                 command.executionId(),
@@ -65,10 +74,73 @@ class CommandConsumerTest {
 
         verify(executor).start(refEq(expectedSpec));
         verify(telemetryBridge).start(eq("instance-1"), refEq(expectedSpec));
+        verify(executor).waitForExit(eq("instance-1"), any(Duration.class));
+        verify(executor).readLogs("instance-1");
+        verify(executor).stop("instance-1");
+        verify(telemetryBridge).stop("instance-1");
+        assertThat(instanceRepository.findById("instance-1")).isEmpty();
         assertThat(factPublisher.published)
                 .extracting(EventEnvelope::type)
                 .containsExactly(EventType.SANDBOX_STARTED, EventType.SANDBOX_PROGRESS, EventType.SANDBOX_FINISHED);
         verifyStartedFact(factPublisher.published.getFirst(), command);
+        assertThat(factPublisher.published.getLast().payload().has("successRatio")).isFalse();
+        assertThat(factPublisher.published.getLast().payload().has("errorRate")).isFalse();
+    }
+
+    @Test
+    void onSandboxFinishedIncludesRatiosParsedFromLogsBeforeStop() {
+        EventEnvelope command = sandboxStartEnvelope();
+        when(executor.start(any())).thenReturn("instance-1");
+        when(executor.waitForExit(eq("instance-1"), any(Duration.class))).thenReturn(0);
+        when(executor.readLogs("instance-1")).thenReturn("""
+                {"type":"event","eventType":"TEST"}
+                {"type":"summary","requests":5,"successes":4,"errors":1,"successRatio":0.8,"errorRate":0.2}
+                """);
+
+        consumer.onMessage(command);
+
+        InOrder order = inOrder(executor);
+        order.verify(executor).waitForExit(eq("instance-1"), any(Duration.class));
+        order.verify(executor).readLogs("instance-1");
+        order.verify(executor).stop("instance-1");
+        assertThat(factPublisher.published.getLast().type()).isEqualTo(EventType.SANDBOX_FINISHED);
+        assertThat(factPublisher.published.getLast().payload().path("successRatio").asDouble()).isEqualTo(0.8);
+        assertThat(factPublisher.published.getLast().payload().path("errorRate").asDouble()).isEqualTo(0.2);
+        assertThat(factPublisher.published.getLast().payload().path("requests").asLong()).isEqualTo(5);
+        assertThat(factPublisher.published.getLast().payload().path("successes").asLong()).isEqualTo(4);
+        assertThat(factPublisher.published.getLast().payload().path("errors").asLong()).isEqualTo(1);
+    }
+
+    @Test
+    void onSandboxStartReadsPayloadSecretsIntoSpec() {
+        EventEnvelope command = sandboxStartEnvelope();
+        ObjectNode secrets = objectMapper.createObjectNode();
+        secrets.put("OPENWEATHER_API_KEY", "from-command");
+        ((ObjectNode) command.payload()).set("secrets", secrets);
+        when(executor.start(any())).thenReturn("instance-1");
+        when(executor.waitForExit(eq("instance-1"), any(Duration.class))).thenReturn(0);
+
+        consumer.onMessage(command);
+
+        ArgumentCaptor<SandboxSpec> spec = ArgumentCaptor.forClass(SandboxSpec.class);
+        verify(executor).start(spec.capture());
+        assertThat(spec.getValue().secrets().path("OPENWEATHER_API_KEY").asText()).isEqualTo("from-command");
+    }
+
+    @Test
+    void onSandboxStartPublishesFailedWhenRunnerExitsNonZero() {
+        EventEnvelope command = sandboxStartEnvelope();
+        when(executor.start(any())).thenReturn("instance-1");
+        when(executor.waitForExit(eq("instance-1"), any(Duration.class))).thenReturn(1);
+
+        consumer.onMessage(command);
+
+        verify(executor).stop("instance-1");
+        assertThat(factPublisher.published)
+                .extracting(EventEnvelope::type)
+                .containsExactly(EventType.SANDBOX_STARTED, EventType.SANDBOX_PROGRESS, EventType.SANDBOX_FAILED);
+        assertThat(factPublisher.published.getLast().payload().path("error").asText())
+                .contains("exited with code 1");
     }
 
     @Test
@@ -110,24 +182,21 @@ class CommandConsumerTest {
     }
 
     @Test
-    void onDeployStartsProductionAndPublishesDeployFinished() {
+    void onDeployStopsPreviousInstanceAndStartsProduction() {
+        EventEnvelope previous = command(EventType.DEPLOY, PipelineStageName.DEPLOY, "PRODUCTION");
+        instanceRepository.save("instance-old", specFor(previous, "PRODUCTION"));
+
         EventEnvelope command = command(EventType.DEPLOY, PipelineStageName.DEPLOY, "PRODUCTION");
         when(executor.start(any())).thenReturn("instance-prod");
 
         consumer.onMessage(command);
 
-        SandboxSpec expected = new SandboxSpec(
-                command.connectorId(),
-                command.executionId(),
-                command.versionId(),
-                "PRODUCTION",
-                command.payload().get("manifest"),
-                objectMapper.createObjectNode(),
-                CommandConsumer.DEFAULT_TTL,
-                null,
-                null);
+        verify(telemetryBridge).stop("instance-old");
+        verify(executor).stop("instance-old");
+        SandboxSpec expected = specFor(command, "PRODUCTION");
         verify(executor).start(refEq(expected));
         verify(telemetryBridge).start(eq("instance-prod"), refEq(expected));
+        assertThat(instanceRepository.findById("instance-old")).isEmpty();
         assertThat(instanceRepository.findById("instance-prod")).isPresent();
         assertThat(factPublisher.published)
                 .singleElement()
@@ -140,40 +209,56 @@ class CommandConsumerTest {
     }
 
     @Test
-    void onRollbackPublishesRollbackFinished() {
-        EventEnvelope command = command(EventType.ROLLBACK, PipelineStageName.DEPLOY, "PRODUCTION");
+    void onRollbackStopsCurrentAndStartsTargetVersion() {
+        EventEnvelope running = command(EventType.DEPLOY, PipelineStageName.DEPLOY, "PRODUCTION");
+        instanceRepository.save("instance-current", specFor(running, "PRODUCTION"));
 
-        consumer.onMessage(command);
+        EventEnvelope rollback = command(EventType.ROLLBACK, PipelineStageName.DEPLOY, "PRODUCTION");
+        when(executor.start(any())).thenReturn("instance-rollback");
 
-        verifyNoMoreInteractions(executor);
+        consumer.onMessage(rollback);
+
+        verify(executor).stop("instance-current");
+        verify(executor).start(refEq(specFor(rollback, "PRODUCTION")));
+        verify(telemetryBridge).start(eq("instance-rollback"), refEq(specFor(rollback, "PRODUCTION")));
+        assertThat(instanceRepository.findById("instance-current")).isEmpty();
+        assertThat(instanceRepository.findById("instance-rollback")).isPresent();
         assertThat(factPublisher.published)
                 .singleElement()
                 .satisfies(fact -> {
                     assertThat(fact.type()).isEqualTo(EventType.ROLLBACK_FINISHED);
                     assertThat(fact.stage()).isEqualTo(PipelineStageName.DEPLOY);
+                    assertThat(fact.payload().get("instanceId").asText()).isEqualTo("instance-rollback");
                     assertThat(fact.payload().get("status").asText()).isEqualTo("running");
+                });
+    }
+
+    @Test
+    void onRollbackFailurePublishesSandboxFailedForDeployStage() {
+        EventEnvelope rollback = command(EventType.ROLLBACK, PipelineStageName.DEPLOY, "PRODUCTION");
+        doThrow(new RuntimeException("image missing")).when(executor).start(any());
+
+        consumer.onMessage(rollback);
+
+        assertThat(factPublisher.published)
+                .singleElement()
+                .satisfies(fact -> {
+                    assertThat(fact.type()).isEqualTo(EventType.SANDBOX_FAILED);
+                    assertThat(fact.stage()).isEqualTo(PipelineStageName.DEPLOY);
+                    assertThat(fact.payload().get("error").asText()).isEqualTo("image missing");
                 });
     }
 
     @Test
     void onStopStopsProductionInstanceForConnector() {
         EventEnvelope deploy = command(EventType.DEPLOY, PipelineStageName.DEPLOY, "PRODUCTION");
-        SandboxSpec spec = new SandboxSpec(
-                deploy.connectorId(),
-                deploy.executionId(),
-                deploy.versionId(),
-                "PRODUCTION",
-                deploy.payload().get("manifest"),
-                objectMapper.createObjectNode(),
-                CommandConsumer.DEFAULT_TTL,
-                null,
-                null);
-        instanceRepository.save("instance-prod", spec);
+        instanceRepository.save("instance-prod", specFor(deploy, "PRODUCTION"));
 
         consumer.onMessage(command(EventType.STOP, PipelineStageName.RUNNING, null));
 
         verify(telemetryBridge).stop("instance-prod");
         verify(executor).stop("instance-prod");
+        verify(executor, never()).start(any());
         assertThat(instanceRepository.findById("instance-prod")).isEmpty();
         assertThat(factPublisher.published).isEmpty();
     }
@@ -222,6 +307,19 @@ class CommandConsumerTest {
                 stage,
                 Instant.now(),
                 payload);
+    }
+
+    private SandboxSpec specFor(EventEnvelope command, String mode) {
+        return new SandboxSpec(
+                command.connectorId(),
+                command.executionId(),
+                command.versionId(),
+                mode,
+                command.payload().get("manifest"),
+                objectMapper.createObjectNode(),
+                CommandConsumer.DEFAULT_TTL,
+                null,
+                null);
     }
 
     private void verifyStartedFact(EventEnvelope fact, EventEnvelope command) {

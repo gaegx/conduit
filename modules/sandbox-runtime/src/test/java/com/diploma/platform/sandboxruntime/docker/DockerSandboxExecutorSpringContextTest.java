@@ -2,6 +2,7 @@ package com.diploma.platform.sandboxruntime.docker;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.diploma.platform.sandboxruntime.secret.CommandSecretDecryptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.junit.jupiter.api.Test;
@@ -22,7 +23,7 @@ class DockerSandboxExecutorSpringContextTest {
                     "sandbox-runtime.docker.sandbox-duration-sec=5")
                     .applyTo(context);
 
-            context.register(TestConfig.class, DockerSandboxExecutor.class);
+            context.register(TestConfig.class, CommandSecretDecryptor.class, DockerSandboxExecutor.class);
             context.refresh();
 
             assertThat(context.getBean(DockerSandboxExecutor.class)).isNotNull();

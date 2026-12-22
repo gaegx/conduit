@@ -9,17 +9,32 @@ spring:
       host: localhost
       port: 6379
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+
 sandbox-runtime:
   redis:
     consumer-name: ${HOSTNAME:sandbox-runtime}
     poll-delay-ms: 1000
+    reclaim-idle-ms: 30000
   docker:
     image: diploma/connector-runner:local
     cpu-quota: 50000
     memory-bytes: 536870912
     sandbox-duration-sec: 20
+  instance-state-dir: ${SANDBOX_INSTANCE_STATE_DIR:./data/sandbox-instances}
 
 app:
+  jwt:
+    secret: ${APP_JWT_SECRET:platform-api-dev-secret-32-bytes-minimum}
+  connector-secrets:
+    key: ${APP_CONNECTOR_SECRETS_KEY:}
   artifacts:
     type: ${APP_ARTIFACTS_TYPE:local}
     local-root: ${APP_ARTIFACTS_LOCAL_ROOT:./data/artifacts}

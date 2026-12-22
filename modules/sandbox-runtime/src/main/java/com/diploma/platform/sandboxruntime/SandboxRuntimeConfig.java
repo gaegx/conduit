@@ -27,7 +27,7 @@ class SandboxRuntimeConfig {
     }
 
     @Bean
-    InstanceRepository instanceRepository() {
-        return new InstanceRepository();
+    InstanceRepository instanceRepository(com.diploma.platform.sandboxruntime.instance.InstanceStateStore stateStore) {
+        return new InstanceRepository(stateStore);
     }
 }
