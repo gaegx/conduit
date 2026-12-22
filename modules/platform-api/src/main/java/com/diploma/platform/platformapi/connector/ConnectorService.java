@@ -15,6 +15,8 @@ import com.diploma.platform.platformapi.github.GithubExportRequest;
 import com.diploma.platform.platformapi.github.GithubExportResponse;
 import com.diploma.platform.platformapi.github.GithubImportRequest;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,7 @@ public class ConnectorService {
     private final ManifestCanonicalizer canonicalizer;
     private final ArtifactStore artifactStore;
     private final ConnectorGithubGateway githubGateway;
+    private final ConnectorAccess access;
 
     ConnectorService(
             ConnectorRepository repository,
@@ -37,13 +40,15 @@ public class ConnectorService {
             ManifestValidator manifestValidator,
             ManifestCanonicalizer canonicalizer,
             ArtifactStore artifactStore,
-            ConnectorGithubGateway githubGateway) {
+            ConnectorGithubGateway githubGateway,
+            ConnectorAccess access) {
         this.repository = repository;
         this.documentResolver = documentResolver;
         this.manifestValidator = manifestValidator;
         this.canonicalizer = canonicalizer;
         this.artifactStore = artifactStore;
         this.githubGateway = githubGateway;
+        this.access = access;
     }
 
     @Transactional
@@ -70,6 +75,7 @@ public class ConnectorService {
 
         AllocatedVersion allocated = repository.allocateCreate(
                 request.name().trim(),
+                access.requireUserId(),
                 manifest,
                 canonicalYaml,
                 digest,
@@ -99,7 +105,99 @@ public class ConnectorService {
     }
 
     @Transactional
+    ConnectorResponse saveManifest(UUID connectorId, String manifestYaml) {
+        access.requireOwned(connectorId);
+        if (manifestYaml == null || manifestYaml.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "manifestYaml is required");
+        }
+        VersionArtifact latest = repository.findLatestArtifact(connectorId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector not found"));
+
+        JsonNode manifest = canonicalizer.parseYaml(manifestYaml);
+        manifestValidator.validate(manifest);
+        String currentId = text(latest.manifest().path("metadata"), "id");
+        String nextId = text(manifest.path("metadata"), "id");
+        if (currentId == null || nextId == null || !currentId.equals(nextId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "metadata.id must stay " + currentId);
+        }
+
+        String canonicalYaml = canonicalizer.canonicalYaml(manifestYaml, manifest);
+        byte[] bytes = canonicalYaml.getBytes(StandardCharsets.UTF_8);
+        String digest = ContentDigests.sha256(bytes);
+        if (digest.equals(latest.contentDigest())) {
+            return toResponse(repository.findById(connectorId).orElseThrow());
+        }
+
+        ObjectNode researchInput = copiedResearchInput(latest.versionId());
+        AllocatedVersion allocated = repository.allocateManualVersion(
+                connectorId, manifest, canonicalYaml, digest, researchInput);
+        String uri = artifactStore.putManifest(connectorId, allocated.versionId(), bytes);
+        repository.updateArtifactUri(allocated.versionId(), uri);
+        return toResponse(repository.findById(connectorId).orElseThrow());
+    }
+
+    @Transactional
+    boolean saveChatManifest(UUID connectorId, JsonNode manifest, java.util.Map<String, String> hints) {
+        access.requireOwned(connectorId);
+        VersionArtifact latest = repository.findLatestArtifact(connectorId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector not found"));
+        manifestValidator.validate(manifest);
+        String currentId = text(latest.manifest().path("metadata"), "id");
+        String nextId = text(manifest.path("metadata"), "id");
+        if (currentId == null || nextId == null || !currentId.equals(nextId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "metadata.id must stay " + currentId);
+        }
+        String canonicalYaml = canonicalizer.canonicalYaml(null, manifest);
+        byte[] bytes = canonicalYaml.getBytes(StandardCharsets.UTF_8);
+        String digest = ContentDigests.sha256(bytes);
+        ObjectNode researchInput = copiedResearchInput(latest.versionId());
+        ObjectNode params = researchInput.with("paramsHints");
+        hints.forEach((key, value) -> {
+            if (key != null && value != null && !value.isBlank()) {
+                params.put(key, value.trim());
+            }
+        });
+        if (digest.equals(latest.contentDigest())) {
+            repository.updateResearchInput(latest.versionId(), researchInput);
+            return false;
+        }
+        AllocatedVersion allocated = repository.allocateManualVersion(
+                connectorId, manifest, canonicalYaml, digest, researchInput);
+        String uri = artifactStore.putManifest(connectorId, allocated.versionId(), bytes);
+        repository.updateArtifactUri(allocated.versionId(), uri);
+        return true;
+    }
+
+    private ObjectNode copiedResearchInput(UUID previousVersionId) {
+        ObjectNode input = canonicalizerObject();
+        input.put("manualEdit", true);
+        JsonNode previous = repository.findResearchInput(previousVersionId).orElse(null);
+        if (previous != null && previous.path("paramsHints").isObject()) {
+            input.set("paramsHints", previous.get("paramsHints").deepCopy());
+        } else {
+            input.putObject("paramsHints");
+        }
+        if (previous != null && previous.path("userIntent").isTextual() && !previous.path("userIntent").asText().isBlank()) {
+            input.put("userIntent", previous.path("userIntent").asText());
+        }
+        return input;
+    }
+
+    private ObjectNode canonicalizerObject() {
+        return new ObjectMapper().createObjectNode();
+    }
+
+    private static String text(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        if (value == null || !value.isTextual() || value.asText().isBlank()) {
+            return null;
+        }
+        return value.asText();
+    }
+
+    @Transactional
     GithubExportResponse exportToGithub(UUID connectorId, GithubExportRequest request) {
+        access.requireOwned(connectorId);
         VersionArtifact artifact = repository.findLatestArtifact(connectorId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector not found"));
         byte[] bytes = loadVerifiedBytes(artifact);
@@ -109,6 +207,7 @@ public class ConnectorService {
 
     @Transactional
     ConnectorResponse importFromGithub(UUID connectorId, GithubImportRequest request) {
+        access.requireOwned(connectorId);
         if (!repository.exists(connectorId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector not found");
         }
@@ -126,16 +225,73 @@ public class ConnectorService {
         return toResponse(repository.findById(connectorId).orElseThrow());
     }
 
+    public void validateManifest(JsonNode manifest) {
+        manifestValidator.validate(manifest);
+    }
+
+    VersionArtifact requireArtifact(UUID versionId) {
+        return repository.findArtifact(versionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector version not found"));
+    }
+
+    public byte[] verifiedManifestBytes(UUID versionId) {
+        return loadVerifiedBytes(requireArtifact(versionId));
+    }
+
+    public String packageKind(UUID versionId) {
+        return requireArtifact(versionId).packageKind();
+    }
+
+    public String contentDigest(UUID versionId) {
+        return requireArtifact(versionId).contentDigest();
+    }
+
+    public String artifactUri(UUID versionId) {
+        return requireArtifact(versionId).artifactUri();
+    }
+
+    public JsonNode manifestOf(UUID versionId) {
+        return requireArtifact(versionId).manifest();
+    }
+
+    public String storeGeneratedPackage(UUID connectorId, UUID versionId, byte[] packageBytes, String packageKind) {
+        String uri = artifactStore.putNamed(connectorId, versionId, "sdk-package.json", packageBytes);
+        repository.updatePackageKind(versionId, packageKind);
+        return uri;
+    }
+
     List<ConnectorResponse> findAll() {
-        return repository.findAll().stream()
+        return repository.findAll(access.requireUserId()).stream()
                 .map(this::toResponse)
                 .toList();
     }
 
+    public String connectorName(UUID id) {
+        return repository.findById(id).map(ConnectorRow::name).orElse(null);
+    }
+
     ConnectorResponse findById(UUID id) {
+        access.requireOwned(id);
         return repository.findById(id)
                 .map(this::toResponse)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector not found"));
+    }
+
+    List<ConnectorVersionResponse> findVersions(UUID connectorId) {
+        access.requireOwned(connectorId);
+        if (!repository.exists(connectorId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Connector not found");
+        }
+        return repository.findVersions(connectorId).stream()
+                .map(row -> new ConnectorVersionResponse(
+                        row.id(),
+                        row.versionNumber(),
+                        row.contentDigest(),
+                        row.artifactUri(),
+                        row.packageKind(),
+                        row.status(),
+                        row.researchStatus()))
+                .toList();
     }
 
     private void validateResearchInput(JsonNode input) {
@@ -148,7 +304,7 @@ public class ConnectorService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "researchInput requires openapiInline, openapiUrl, docsText, sourceUrl, or githubSource");
         }
-        if (!hasText(input, "userIntent")) {
+        if (!hasText(input, "userIntent") && !hasText(input, "docsText")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "researchInput.userIntent is required");
         }
     }
@@ -197,6 +353,7 @@ public class ConnectorService {
                 row.manifest(),
                 row.contentDigest(),
                 row.artifactUri(),
-                row.packageKind());
+                row.packageKind(),
+                row.manifestYaml());
     }
 }

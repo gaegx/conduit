@@ -22,10 +22,18 @@ class ConnectorController {
 
     private final ConnectorService service;
     private final DeployService deployService;
+    private final PipelineStarter pipelineStarter;
+    private final ConnectorAccess access;
 
-    ConnectorController(ConnectorService service, DeployService deployService) {
+    ConnectorController(
+            ConnectorService service,
+            DeployService deployService,
+            PipelineStarter pipelineStarter,
+            ConnectorAccess access) {
         this.service = service;
         this.deployService = deployService;
+        this.pipelineStarter = pipelineStarter;
+        this.access = access;
     }
 
     @PostMapping
@@ -43,6 +51,17 @@ class ConnectorController {
         return service.findById(id);
     }
 
+    @GetMapping("/{id}/versions")
+    List<ConnectorVersionResponse> findVersions(@PathVariable UUID id) {
+        return service.findVersions(id);
+    }
+
+    @PostMapping("/{id}/manifest")
+    ConnectorResponse saveManifest(@PathVariable UUID id, @RequestBody SaveManifestRequest request) {
+        access.requireOwned(id);
+        return service.saveManifest(id, request == null ? null : request.manifestYaml());
+    }
+
     @PostMapping("/{id}/export/github")
     GithubExportResponse exportGithub(@PathVariable UUID id, @RequestBody GithubExportRequest request) {
         return service.exportToGithub(id, request);
@@ -50,21 +69,26 @@ class ConnectorController {
 
     @PostMapping("/{id}/import/github")
     ConnectorResponse importGithub(@PathVariable UUID id, @RequestBody GithubImportRequest request) {
-        return service.importFromGithub(id, request);
+        ConnectorResponse imported = service.importFromGithub(id, request);
+        pipelineStarter.start(id);
+        return imported;
     }
 
     @PostMapping("/{id}/approve")
     void approve(@PathVariable UUID id, @RequestBody ApproveRequest request) {
+        access.requireOwned(id);
         deployService.approve(id, request.executionId());
     }
 
     @PostMapping("/{id}/rollback")
     void rollback(@PathVariable UUID id, @RequestBody RollbackRequest request) {
+        access.requireOwned(id);
         deployService.rollback(id, request.versionId());
     }
 
     @PostMapping("/{id}/stop")
     void stop(@PathVariable UUID id) {
+        access.requireOwned(id);
         deployService.stop(id);
     }
 }
@@ -77,7 +101,21 @@ record ConnectorResponse(
         JsonNode manifest,
         String contentDigest,
         String artifactUri,
-        String packageKind) {
+        String packageKind,
+        String manifestYaml) {
+}
+
+record SaveManifestRequest(String manifestYaml) {
+}
+
+record ConnectorVersionResponse(
+        UUID id,
+        int versionNumber,
+        String contentDigest,
+        String artifactUri,
+        String packageKind,
+        String status,
+        String researchStatus) {
 }
 
 record ApproveRequest(UUID executionId) {
